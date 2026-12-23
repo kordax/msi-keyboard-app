@@ -1125,6 +1125,30 @@
         <source>The keyboard may be asleep or switched off. Press any key to wake it.</source>
         <translation>Клавиатура могла уснуть или выключена. Нажмите любую клавишу, чтобы разбудить её.</translation>
     </message>
+    <message>
+        <source>Theme</source>
+        <translation>Тема</translation>
+    </message>
+    <message>
+        <source>System</source>
+        <translation>Системная</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>Тёмная</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>Светлая</translation>
+    </message>
+    <message>
+        <source>Keyboards</source>
+        <translation>Клавиатуры</translation>
+    </message>
+    <message>
+        <source>Connect a supported MSI keyboard or its USB receiver.</source>
+        <translation>Подключите поддерживаемую клавиатуру MSI или её USB-приёмник.</translation>
+    </message>
 </context>
 <context>
     <name>strikepro::TrayIndicator</name>

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DesignTokens.h"
 #include "device/BatteryProtocol.h"
 #include "device/DeviceCatalog.h"
 #include "device/HidMonitor.h"
@@ -12,7 +13,6 @@
 
 class QAction;
 class QActionGroup;
-class QBoxLayout;
 class QCloseEvent;
 class QEvent;
 class QFrame;
@@ -20,6 +20,7 @@ class QLabel;
 class QListWidget;
 class QListWidgetItem;
 class QMenu;
+class QStyledItemDelegate;
 class QVBoxLayout;
 class QWidget;
 
@@ -27,6 +28,7 @@ namespace strikepro {
 
 class BatteryGauge;
 class DebugWindow;
+class DevicePlinth;
 class LanguageManager;
 class TrayIndicator;
 
@@ -63,12 +65,6 @@ class MainWindow final : public QMainWindow {
         Unresponsive,
     };
 
-    enum class UiDesign {
-        Balanced,
-        Compact,
-        Showcase,
-    };
-
     struct DeviceRuntime {
         SupportedDevice device;
         ConnectionState connectionState = ConnectionState::Probing;
@@ -89,14 +85,12 @@ class MainWindow final : public QMainWindow {
     handleBatteryQueryFailure(DeviceRuntime &runtime, quint16 failedProductId);
     void setConnectionState(DeviceRuntime &runtime, ConnectionState state);
     void setBattery(DeviceRuntime &runtime, const BatteryReading &reading);
-    void setStatus(
-        QLabel *dot, QLabel *detail, const QString &tone, const QString &text);
+    void setStatus(const QString &tone, const QString &text);
     void logDebug(const QString &message);
     void activateDevice(const QString &deviceId);
     void setKeepInTray(bool enabled, bool persist);
-    void setDesign(UiDesign design, bool persist);
-    void applyDesign();
-    void applyTextScale();
+    void setThemePreference(ThemePreference preference, bool persist);
+    void applyThemeAndScale();
     void updateBatteryPollInterval();
     [[nodiscard]] bool
     isBatteryUnavailableOverUsb(const DeviceRuntime &runtime) const;
@@ -127,46 +121,49 @@ class MainWindow final : public QMainWindow {
     quint64 m_batteryRequestGeneration = 0;
     bool m_batteryRequestPending = false;
     bool m_keepInTray = false;
-    UiDesign m_design = UiDesign::Balanced;
-    QString m_styleTemplate;
+    ThemePreference m_themePreference = ThemePreference::System;
+    ResolvedTheme m_resolvedTheme = ResolvedTheme::Dark;
     qreal m_textScale = 1.0;
 
     QMenu *m_settingsMenu = nullptr;
     QMenu *m_languageMenu = nullptr;
-    QMenu *m_designMenu = nullptr;
+    QMenu *m_themeMenu = nullptr;
     QMenu *m_debugMenu = nullptr;
     QActionGroup *m_languageActions = nullptr;
-    QActionGroup *m_designActions = nullptr;
+    QActionGroup *m_themeActions = nullptr;
     QAction *m_englishAction = nullptr;
     QAction *m_russianAction = nullptr;
-    QAction *m_balancedDesignAction = nullptr;
-    QAction *m_compactDesignAction = nullptr;
-    QAction *m_showcaseDesignAction = nullptr;
+    QAction *m_systemThemeAction = nullptr;
+    QAction *m_darkThemeAction = nullptr;
+    QAction *m_lightThemeAction = nullptr;
     QAction *m_keepInTrayAction = nullptr;
     QAction *m_quitAction = nullptr;
     QAction *m_logsAction = nullptr;
     QAction *m_telemetryAction = nullptr;
-    QWidget *m_content = nullptr;
-    QFrame *m_deviceListCard = nullptr;
-    QFrame *m_detailCard = nullptr;
-    QVBoxLayout *m_contentLayout = nullptr;
-    QBoxLayout *m_dashboardLayout = nullptr;
-    QLabel *m_title = nullptr;
-    QLabel *m_subtitle = nullptr;
+
+    QFrame *m_deviceRail = nullptr;
     QLabel *m_deviceListCaption = nullptr;
-    QLabel *m_emptyDevices = nullptr;
     QListWidget *m_deviceList = nullptr;
-    QWidget *m_batterySection = nullptr;
-    QLabel *m_batteryCaption = nullptr;
-    QLabel *m_deviceCaption = nullptr;
+    QStyledItemDelegate *m_deviceListDelegate = nullptr;
+
+    QWidget *m_content = nullptr;
+    QVBoxLayout *m_contentLayout = nullptr;
+    QWidget *m_emptyState = nullptr;
+    DevicePlinth *m_emptyPlinth = nullptr;
+    QLabel *m_emptyTitle = nullptr;
+    QLabel *m_emptyDevices = nullptr;
+
+    QWidget *m_deviceView = nullptr;
     QLabel *m_deviceLabel = nullptr;
-    QLabel *m_deviceImage = nullptr;
-    QLabel *m_batteryValue = nullptr;
-    QLabel *m_batteryState = nullptr;
-    QLabel *m_deviceStatusTitle = nullptr;
+    QFrame *m_statusBadge = nullptr;
     QLabel *m_deviceDot = nullptr;
     QLabel *m_deviceStatus = nullptr;
+    DevicePlinth *m_devicePlinth = nullptr;
+
+    QWidget *m_batterySection = nullptr;
     BatteryGauge *m_batteryGauge = nullptr;
+    QLabel *m_batteryValue = nullptr;
+    QLabel *m_batteryState = nullptr;
 };
 
 } // namespace strikepro

@@ -2,6 +2,7 @@
 
 #include "BatteryGauge.h"
 #include "DebugWindow.h"
+#include "DevicePlinth.h"
 #include "TrayIndicator.h"
 #include "device/AppPaths.h"
 #include "device/BatteryPollPolicy.h"
@@ -16,19 +17,20 @@
 #include <QFontInfo>
 #include <QFontMetrics>
 #include <QFrame>
-#include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
 #include <QKeySequence>
 #include <QLabel>
 #include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
+#include <QPainter>
 #include <QPixmap>
-#include <QRegularExpression>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QStyle>
+#include <QStyleOptionViewItem>
+#include <QStyledItemDelegate>
 #include <QToolTip>
 #include <QVBoxLayout>
 
@@ -42,6 +44,9 @@ constexpr int kBatteryResponseTimeoutMs = 900;
 constexpr int kLowBatteryPercent = 15;
 constexpr int kLowBatteryRearmPercent = 20;
 constexpr qreal kReferenceFontPixels = 13.0;
+constexpr int kRoleTitle = Qt::UserRole + 1;
+constexpr int kRoleSubtitle = Qt::UserRole + 2;
+constexpr int kRoleTone = Qt::UserRole + 3;
 
 bool isLowBattery(const BatteryReading &reading)
 {
@@ -49,38 +54,149 @@ bool isLowBattery(const BatteryReading &reading)
            && reading.percent <= kLowBatteryPercent;
 }
 
-// Scales the design's text sizes with the desktop font size, so that larger
-// system text also enlarges the application.
-QString scaledStyleSheet(const QString &styleSheet, const qreal scale)
-{
-    static const QRegularExpression fontSize(
-        QStringLiteral(R"(font-size: (\d+)px)"));
-    QString result;
-    qsizetype position = 0;
-    QRegularExpressionMatchIterator matches = fontSize.globalMatch(styleSheet);
-    while (matches.hasNext()) {
-        const QRegularExpressionMatch match = matches.next();
-        result += styleSheet.mid(position, match.capturedStart() - position);
-        result += QStringLiteral("font-size: %1px")
-                      .arg(qRound(match.captured(1).toInt() * scale));
-        position = match.capturedEnd();
+class DeviceListDelegate final : public QStyledItemDelegate {
+  public:
+    explicit DeviceListDelegate(QObject *parent = nullptr)
+        : QStyledItemDelegate(parent)
+    {
     }
-    return result + styleSheet.mid(position);
-}
+
+    void setTheme(const ResolvedTheme theme)
+    {
+        m_theme = theme;
+    }
+
+    void setTextScale(const qreal scale)
+    {
+        m_textScale = std::clamp(scale, 1.0, 2.0);
+    }
+
+    QSize sizeHint(
+        const QStyleOptionViewItem &option,
+        const QModelIndex &index) const override
+    {
+        Q_UNUSED(index)
+        QFont titleFont = option.font;
+        titleFont.setWeight(QFont::DemiBold);
+        QFont subFont = option.font;
+        subFont.setPixelSize(std::max(10, qRound(12 * m_textScale)));
+        const int height = QFontMetrics(titleFont).height()
+                           + QFontMetrics(subFont).height() + 24;
+        return {option.rect.width(), height};
+    }
+
+    void paint(
+        QPainter *painter,
+        const QStyleOptionViewItem &option,
+        const QModelIndex &index) const override
+    {
+        const ColorTokens &c = colorsFor(m_theme);
+        const MetricsTokens &m = metrics();
+
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+
+        const QRectF cardRect =
+            QRectF(option.rect).adjusted(2.0, 2.0, -2.0, -2.0);
+        const bool selected = option.state.testFlag(QStyle::State_Selected);
+        const bool hovered = option.state.testFlag(QStyle::State_MouseOver);
+        const bool focused = option.state.testFlag(QStyle::State_HasFocus);
+
+        if (selected) {
+            painter->setBrush(c.surfaceSelected);
+        } else if (hovered) {
+            painter->setBrush(c.surfaceHover);
+        } else {
+            painter->setBrush(Qt::NoBrush);
+        }
+
+        if (focused) {
+            painter->setPen(QPen(c.focusRing, 2.0));
+        } else if (selected) {
+            painter->setPen(QPen(c.divider, 1.0));
+        } else {
+            painter->setPen(Qt::NoPen);
+        }
+        painter->drawRoundedRect(cardRect, m.controlRadius, m.controlRadius);
+
+        const QString title = index.data(kRoleTitle).toString();
+        const QString subtitle = index.data(kRoleSubtitle).toString();
+        const QString tone = index.data(kRoleTone).toString();
+
+        QColor dotColor = c.statusMuted;
+        QColor subColor = c.textSecondary;
+        if (tone == QStringLiteral("ok")) {
+            dotColor = c.statusOk;
+        } else if (tone == QStringLiteral("charging")) {
+            dotColor = c.statusCharging;
+            subColor = c.statusCharging;
+        } else if (tone == QStringLiteral("warn")) {
+            dotColor = c.statusWarn;
+            subColor = c.statusWarn;
+        } else if (tone == QStringLiteral("problem")) {
+            dotColor = c.statusDanger;
+            subColor = c.statusDanger;
+        } else if (tone == QStringLiteral("cable")) {
+            dotColor = c.statusCable;
+        }
+
+        QFont titleFont = option.font;
+        titleFont.setWeight(QFont::DemiBold);
+        QFont subFont = option.font;
+        subFont.setPixelSize(std::max(10, qRound(12 * m_textScale)));
+        subFont.setWeight(QFont::Normal);
+
+        const QFontMetricsF titleFm(titleFont);
+        const QFontMetricsF subFm(subFont);
+        const qreal lineGap = 3.0;
+        const qreal totalTextH =
+            titleFm.height() + lineGap + subFm.height();
+        const qreal topY = cardRect.center().y() - totalTextH / 2.0;
+
+        const qreal dotDiameter = 6.0;
+        const qreal dotX = cardRect.left() + 12.0;
+        const qreal dotY = topY + titleFm.height() / 2.0 - dotDiameter / 2.0;
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(dotColor);
+        painter->drawEllipse(QRectF(dotX, dotY, dotDiameter, dotDiameter));
+
+        const qreal textLeft = dotX + dotDiameter + 9.0;
+        const qreal textWidth = std::max(10.0, cardRect.right() - textLeft - 10.0);
+
+        painter->setFont(titleFont);
+        painter->setPen(c.textPrimary);
+        painter->drawText(
+            QRectF(textLeft, topY, textWidth, titleFm.height()),
+            Qt::AlignLeft | Qt::AlignVCenter,
+            titleFm.elidedText(title, Qt::ElideRight, textWidth));
+
+        painter->setFont(subFont);
+        painter->setPen(subColor);
+        painter->drawText(
+            QRectF(
+                textLeft,
+                topY + titleFm.height() + lineGap,
+                textWidth,
+                subFm.height()),
+            Qt::AlignLeft | Qt::AlignVCenter,
+            subFm.elidedText(subtitle, Qt::ElideRight, textWidth));
+
+        painter->restore();
+    }
+
+  private:
+    ResolvedTheme m_theme = ResolvedTheme::Dark;
+    qreal m_textScale = 1.0;
+};
 
 void refreshStyle(QWidget *widget)
 {
+    if (widget == nullptr) {
+        return;
+    }
     widget->style()->unpolish(widget);
     widget->style()->polish(widget);
     widget->update();
-}
-
-QFrame *makeCard(QWidget *parent)
-{
-    auto *card = new QFrame(parent);
-    card->setObjectName(QStringLiteral("card"));
-    card->setAttribute(Qt::WA_StyledBackground);
-    return card;
 }
 
 bool hasTransport(const SupportedDevice &device, const quint16 productId)
@@ -91,55 +207,6 @@ bool hasTransport(const SupportedDevice &device, const quint16 productId)
                [productId](const HidInterface &interface) {
                    return interface.productId == productId;
                });
-}
-
-QWidget *makeStatusRow(
-    const QString &title,
-    QLabel **titleOutput,
-    QLabel **dot,
-    QLabel **detail,
-    QWidget *parent)
-{
-    auto *row = new QWidget(parent);
-    row->setMinimumHeight(50);
-    auto *layout = new QVBoxLayout(row);
-    layout->setContentsMargins(0, 4, 0, 4);
-    layout->setSpacing(2);
-
-    *dot = new QLabel(row);
-    (*dot)->setProperty("role", QStringLiteral("statusDot"));
-    (*dot)->setProperty("tone", QStringLiteral("off"));
-    (*dot)->setFixedSize(10, 10);
-    auto *glow = new QGraphicsDropShadowEffect(*dot);
-    glow->setBlurRadius(24.0);
-    glow->setColor(QColor(QStringLiteral("#55e89b")));
-    glow->setOffset(0.0, 0.0);
-    glow->setEnabled(false);
-    (*dot)->setGraphicsEffect(glow);
-
-    auto *titleRow = new QHBoxLayout;
-    titleRow->setContentsMargins(10, 0, 0, 0);
-    titleRow->setSpacing(12);
-    auto *titleLabel = new QLabel(title, row);
-    titleLabel->setProperty("role", QStringLiteral("statusTitle"));
-    if (titleOutput != nullptr) {
-        *titleOutput = titleLabel;
-    }
-    titleRow->addWidget(*dot, 0, Qt::AlignVCenter);
-    titleRow->addWidget(titleLabel, 1, Qt::AlignVCenter);
-
-    *detail = new QLabel(row);
-    (*detail)->setProperty("role", QStringLiteral("statusDetail"));
-    (*detail)->setProperty("tone", QStringLiteral("off"));
-    (*detail)->setWordWrap(false);
-
-    auto *detailRow = new QHBoxLayout;
-    detailRow->setContentsMargins(32, 0, 0, 0);
-    detailRow->addWidget(*detail, 1);
-
-    layout->addLayout(titleRow);
-    layout->addLayout(detailRow);
-    return row;
 }
 
 } // namespace
@@ -200,11 +267,13 @@ MainWindow::MainWindow(LanguageManager *languageManager, QWidget *parent)
 
 void MainWindow::buildUi()
 {
-    setMinimumSize(820, 580);
-    resize(1180, 760);
+    const MetricsTokens &m = metrics();
+    setMinimumSize(m.minWindowWidth, m.minWindowHeight);
+    resize(m.defaultWindowWidth, m.defaultWindowHeight);
 
     menuBar()->setNativeMenuBar(false);
     m_settingsMenu = menuBar()->addMenu(QString());
+
     m_languageMenu = m_settingsMenu->addMenu(QString());
     m_languageActions = new QActionGroup(this);
     m_languageActions->setExclusive(true);
@@ -226,38 +295,35 @@ void MainWindow::buildUi()
     });
     m_languageMenu->setEnabled(m_languageManager != nullptr);
 
-    m_designMenu = m_settingsMenu->addMenu(QString());
-    m_designMenu->setObjectName(QStringLiteral("designMenu"));
-    m_designMenu->menuAction()->setVisible(false);
-    m_designActions = new QActionGroup(this);
-    m_designActions->setExclusive(true);
-    m_balancedDesignAction = m_designMenu->addAction(QString());
-    m_compactDesignAction = m_designMenu->addAction(QString());
-    m_showcaseDesignAction = m_designMenu->addAction(QString());
+    m_themeMenu = m_settingsMenu->addMenu(QString());
+    m_themeMenu->setObjectName(QStringLiteral("themeMenu"));
+    m_themeActions = new QActionGroup(this);
+    m_themeActions->setExclusive(true);
+    m_systemThemeAction = m_themeMenu->addAction(QString());
+    m_systemThemeAction->setObjectName(QStringLiteral("systemThemeAction"));
+    m_darkThemeAction = m_themeMenu->addAction(QString());
+    m_darkThemeAction->setObjectName(QStringLiteral("darkThemeAction"));
+    m_lightThemeAction = m_themeMenu->addAction(QString());
+    m_lightThemeAction->setObjectName(QStringLiteral("lightThemeAction"));
     for (QAction *action :
-         {m_balancedDesignAction,
-          m_compactDesignAction,
-          m_showcaseDesignAction}) {
+         {m_systemThemeAction, m_darkThemeAction, m_lightThemeAction}) {
         action->setCheckable(true);
-        m_designActions->addAction(action);
+        m_themeActions->addAction(action);
     }
-    connect(m_balancedDesignAction, &QAction::triggered, this, [this] {
-        setDesign(UiDesign::Balanced, true);
+    connect(m_systemThemeAction, &QAction::triggered, this, [this] {
+        setThemePreference(ThemePreference::System, true);
     });
-    connect(m_compactDesignAction, &QAction::triggered, this, [this] {
-        setDesign(UiDesign::Compact, true);
+    connect(m_darkThemeAction, &QAction::triggered, this, [this] {
+        setThemePreference(ThemePreference::Dark, true);
     });
-    connect(m_showcaseDesignAction, &QAction::triggered, this, [this] {
-        setDesign(UiDesign::Showcase, true);
+    connect(m_lightThemeAction, &QAction::triggered, this, [this] {
+        setThemePreference(ThemePreference::Light, true);
     });
 
-    const QString savedDesign =
+    m_themePreference = themePreferenceFromKey(
         QSettings()
-            .value(QStringLiteral("ui/design"), QStringLiteral("balanced"))
-            .toString();
-    m_design = savedDesign == QStringLiteral("compact")    ? UiDesign::Compact
-               : savedDesign == QStringLiteral("showcase") ? UiDesign::Showcase
-                                                           : UiDesign::Balanced;
+            .value(QStringLiteral("ui/theme"), QStringLiteral("system"))
+            .toString());
 
     m_settingsMenu->addSeparator();
     m_keepInTrayAction = m_settingsMenu->addAction(QString());
@@ -296,57 +362,32 @@ void MainWindow::buildUi()
     auto *central = new QWidget(this);
     central->setObjectName(QStringLiteral("surface"));
     central->setAttribute(Qt::WA_StyledBackground);
-    auto *outer = new QHBoxLayout(central);
-    outer->setContentsMargins(0, 0, 0, 0);
-    outer->setSpacing(0);
-    outer->addStretch(1);
+    auto *shellLayout = new QHBoxLayout(central);
+    shellLayout->setContentsMargins(0, 0, 0, 0);
+    shellLayout->setSpacing(0);
 
-    m_content = new QWidget(central);
-    m_content->setObjectName(QStringLiteral("content"));
-    m_content->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    m_contentLayout = new QVBoxLayout(m_content);
-    auto *root = m_contentLayout;
-    root->setContentsMargins(28, 20, 28, 26);
-    root->setSpacing(14);
+    // Quiet Cacao-style left rail, shown automatically when 2+ keyboards exist.
+    m_deviceRail = new QFrame(central);
+    m_deviceRail->setObjectName(QStringLiteral("deviceRail"));
+    m_deviceRail->setAttribute(Qt::WA_StyledBackground);
+    m_deviceRail->setFixedWidth(m.railWidth);
+    auto *railLayout = new QVBoxLayout(m_deviceRail);
+    railLayout->setContentsMargins(14, 18, 14, 18);
+    railLayout->setSpacing(10);
 
-    auto *header = new QHBoxLayout;
-    header->setSpacing(14);
+    m_deviceListCaption = new QLabel(m_deviceRail);
+    m_deviceListCaption->setProperty("role", QStringLiteral("railTitle"));
+    railLayout->addWidget(m_deviceListCaption);
 
-    auto *titleColumn = new QVBoxLayout;
-    titleColumn->setSpacing(1);
-    m_title = new QLabel(m_content);
-    m_title->setObjectName(QStringLiteral("title"));
-    m_subtitle = new QLabel(m_content);
-    m_subtitle->setObjectName(QStringLiteral("subtitle"));
-    m_subtitle->setProperty("role", QStringLiteral("muted"));
-    titleColumn->addWidget(m_title);
-    titleColumn->addWidget(m_subtitle);
-    header->addLayout(titleColumn);
-    header->addStretch();
-    root->addLayout(header);
-
-    m_dashboardLayout = new QHBoxLayout;
-    auto *dashboard = m_dashboardLayout;
-    dashboard->setSpacing(16);
-
-    m_deviceListCard = makeCard(m_content);
-    auto *deviceListCard = m_deviceListCard;
-    deviceListCard->setMinimumWidth(235);
-    deviceListCard->setMaximumWidth(285);
-    auto *deviceListLayout = new QVBoxLayout(deviceListCard);
-    deviceListLayout->setContentsMargins(15, 20, 15, 20);
-    deviceListLayout->setSpacing(12);
-    m_deviceListCaption = new QLabel(deviceListCard);
-    m_deviceListCaption->setProperty("role", QStringLiteral("eyebrow"));
-    deviceListLayout->addWidget(m_deviceListCaption);
-
-    m_deviceList = new QListWidget(deviceListCard);
+    m_deviceList = new QListWidget(m_deviceRail);
     m_deviceList->setObjectName(QStringLiteral("deviceList"));
     m_deviceList->setMouseTracking(true);
     m_deviceList->setSpacing(3);
     m_deviceList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_deviceListDelegate = new DeviceListDelegate(m_deviceList);
+    m_deviceList->setItemDelegate(m_deviceListDelegate);
     m_deviceListCaption->setBuddy(m_deviceList);
-    deviceListLayout->addWidget(m_deviceList, 1);
+    railLayout->addWidget(m_deviceList, 1);
     connect(
         m_deviceList,
         &QListWidget::currentItemChanged,
@@ -357,309 +398,143 @@ void MainWindow::buildUi()
         &QListWidget::itemEntered,
         this,
         &MainWindow::showDeviceArtwork);
+    m_deviceRail->setVisible(false);
+    shellLayout->addWidget(m_deviceRail);
 
-    m_emptyDevices = new QLabel(deviceListCard);
+    // Main stage container centers the studio column on wide displays while
+    // using the full available width at minimum sizes.
+    auto *stageHost = new QWidget(central);
+    stageHost->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    auto *stageHostLayout = new QHBoxLayout(stageHost);
+    stageHostLayout->setContentsMargins(0, 0, 0, 0);
+    stageHostLayout->setSpacing(0);
+    stageHostLayout->setAlignment(Qt::AlignHCenter);
+
+    m_content = new QWidget(stageHost);
+    m_content->setObjectName(QStringLiteral("content"));
+    m_content->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    m_content->setMaximumWidth(m.maxContentWidth);
+    m_contentLayout = new QVBoxLayout(m_content);
+    m_contentLayout->setContentsMargins(
+        m.outerMarginX,
+        m.outerMarginTop,
+        m.outerMarginX,
+        m.outerMarginBottom);
+    m_contentLayout->setSpacing(m.sectionGap);
+
+    // Calm centered empty state when no supported keyboard is detected.
+    m_emptyState = new QWidget(m_content);
+    m_emptyState->setObjectName(QStringLiteral("emptyState"));
+    auto *emptyLayout = new QVBoxLayout(m_emptyState);
+    emptyLayout->setContentsMargins(0, 0, 0, 0);
+    emptyLayout->setSpacing(14);
+    emptyLayout->addStretch(1);
+
+    m_emptyPlinth = new DevicePlinth(m_emptyState);
+    m_emptyPlinth->setObjectName(QStringLiteral("emptyPlinth"));
+    m_emptyPlinth->setMinimumHeight(140);
+    m_emptyPlinth->setMaximumHeight(175);
+    m_emptyPlinth->setFrameless(true);
+    m_emptyPlinth->setDimmed(false);
+    emptyLayout->addWidget(m_emptyPlinth);
+
+    m_emptyTitle = new QLabel(m_emptyState);
+    m_emptyTitle->setObjectName(QStringLiteral("emptyTitle"));
+    m_emptyTitle->setAlignment(Qt::AlignCenter);
+    m_emptyTitle->setWordWrap(true);
+    emptyLayout->addWidget(m_emptyTitle);
+
+    m_emptyDevices = new QLabel(m_emptyState);
     m_emptyDevices->setObjectName(QStringLiteral("emptyDevices"));
     m_emptyDevices->setProperty("role", QStringLiteral("muted"));
     m_emptyDevices->setAlignment(Qt::AlignCenter);
     m_emptyDevices->setWordWrap(true);
-    deviceListLayout->addWidget(m_emptyDevices, 1);
-    dashboard->addWidget(deviceListCard);
+    emptyLayout->addWidget(m_emptyDevices);
+    emptyLayout->addStretch(1);
+    m_contentLayout->addWidget(m_emptyState, 1);
 
-    m_detailCard = makeCard(m_content);
-    auto *detailCard = m_detailCard;
-    auto *detailLayout = new QVBoxLayout(detailCard);
-    detailLayout->setContentsMargins(0, 0, 0, 0);
-    detailLayout->setSpacing(0);
+    // Active device view: header row, adaptive plinth, Luminous Beam section.
+    m_deviceView = new QWidget(m_content);
+    m_deviceView->setObjectName(QStringLiteral("deviceView"));
+    auto *deviceViewLayout = new QVBoxLayout(m_deviceView);
+    deviceViewLayout->setContentsMargins(0, 0, 0, 0);
+    deviceViewLayout->setSpacing(m.sectionGap);
 
-    auto *batteryCard = new QWidget(detailCard);
-    batteryCard->setObjectName(QStringLiteral("batterySection"));
-    m_batterySection = batteryCard;
-    batteryCard->setMinimumHeight(180);
-    auto *batteryLayout = new QHBoxLayout(batteryCard);
-    batteryLayout->setContentsMargins(25, 24, 25, 24);
-    batteryLayout->setSpacing(24);
+    auto *headerRow = new QHBoxLayout;
+    headerRow->setContentsMargins(0, 0, 0, 0);
+    headerRow->setSpacing(16);
 
-    m_batteryGauge = new BatteryGauge(batteryCard);
+    m_deviceLabel = new QLabel(m_deviceView);
+    m_deviceLabel->setObjectName(QStringLiteral("deviceName"));
+    m_deviceLabel->setWordWrap(true);
+    m_deviceLabel->setSizePolicy(
+        QSizePolicy::Expanding,
+        QSizePolicy::Preferred);
+    headerRow->addWidget(m_deviceLabel, 1, Qt::AlignVCenter);
+
+    m_statusBadge = new QFrame(m_deviceView);
+    m_statusBadge->setObjectName(QStringLiteral("statusBadge"));
+    m_statusBadge->setAttribute(Qt::WA_StyledBackground);
+    m_statusBadge->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    auto *badgeLayout = new QHBoxLayout(m_statusBadge);
+    badgeLayout->setContentsMargins(12, 6, 14, 6);
+    badgeLayout->setSpacing(8);
+
+    m_deviceDot = new QLabel(m_statusBadge);
+    m_deviceDot->setProperty("role", QStringLiteral("statusDot"));
+    m_deviceDot->setProperty("tone", QStringLiteral("off"));
+    m_deviceDot->setFixedSize(m.statusDotSize, m.statusDotSize);
+
+    m_deviceStatus = new QLabel(m_statusBadge);
+    m_deviceStatus->setObjectName(QStringLiteral("deviceStatus"));
+    m_deviceStatus->setProperty("role", QStringLiteral("statusDetail"));
+    m_deviceStatus->setProperty("tone", QStringLiteral("off"));
+    m_deviceStatus->setWordWrap(false);
+
+    badgeLayout->addWidget(m_deviceDot, 0, Qt::AlignVCenter);
+    badgeLayout->addWidget(m_deviceStatus, 0, Qt::AlignVCenter);
+    headerRow->addWidget(m_statusBadge, 0, Qt::AlignVCenter);
+    deviceViewLayout->addLayout(headerRow);
+
+    m_devicePlinth = new DevicePlinth(m_deviceView);
+    deviceViewLayout->addWidget(m_devicePlinth, 1);
+
+    m_batterySection = new QWidget(m_deviceView);
+    m_batterySection->setObjectName(QStringLiteral("batterySection"));
+    auto *batteryLayout = new QVBoxLayout(m_batterySection);
+    batteryLayout->setContentsMargins(0, 18, 0, 0);
+    batteryLayout->setSpacing(6);
+
+    m_batteryGauge = new BatteryGauge(m_batterySection);
     m_batteryGauge->setObjectName(QStringLiteral("batteryGauge"));
-    batteryLayout->addWidget(m_batteryGauge, 0, Qt::AlignCenter);
+    batteryLayout->addWidget(m_batteryGauge);
 
-    auto *batteryDetails = new QVBoxLayout;
-    batteryDetails->setSpacing(8);
-    m_batteryCaption = new QLabel(batteryCard);
-    m_batteryCaption->setProperty("role", QStringLiteral("eyebrow"));
-    m_batteryValue = new QLabel(batteryCard);
+    m_batteryValue = new QLabel(m_batterySection);
     m_batteryValue->setObjectName(QStringLiteral("batteryHeadline"));
     m_batteryValue->setWordWrap(true);
-    m_batteryValue->setMinimumWidth(190);
-    m_batteryState = new QLabel(batteryCard);
+    batteryLayout->addWidget(m_batteryValue);
+
+    m_batteryState = new QLabel(m_batterySection);
     m_batteryState->setObjectName(QStringLiteral("batteryState"));
     m_batteryState->setProperty("role", QStringLiteral("muted"));
     m_batteryState->setWordWrap(true);
-    batteryDetails->addWidget(m_batteryCaption);
-    batteryDetails->addWidget(m_batteryValue);
-    batteryDetails->addWidget(m_batteryState);
-    batteryDetails->addStretch();
-    batteryLayout->addLayout(batteryDetails, 1);
-    detailLayout->addWidget(batteryCard, 1);
+    batteryLayout->addWidget(m_batteryState);
 
-    auto *deviceCard = new QWidget(detailCard);
-    auto *deviceLayout = new QVBoxLayout(deviceCard);
-    deviceLayout->setContentsMargins(23, 21, 23, 21);
-    deviceLayout->setSpacing(9);
+    deviceViewLayout->addWidget(m_batterySection);
+    m_contentLayout->addWidget(m_deviceView, 1);
 
-    auto *deviceHeader = new QHBoxLayout;
-    deviceHeader->setSpacing(12);
-    auto *deviceTitleColumn = new QVBoxLayout;
-    deviceTitleColumn->setSpacing(3);
-    m_deviceCaption = new QLabel(deviceCard);
-    m_deviceCaption->setProperty("role", QStringLiteral("eyebrow"));
-    m_deviceLabel = new QLabel(deviceCard);
-    m_deviceLabel->setObjectName(QStringLiteral("deviceName"));
-    m_deviceLabel->setWordWrap(true);
-    deviceTitleColumn->addWidget(m_deviceCaption);
-    deviceTitleColumn->addWidget(m_deviceLabel);
-    deviceHeader->addLayout(deviceTitleColumn, 1);
-    deviceHeader->addWidget(
-        makeStatusRow(
-            QString(),
-            &m_deviceStatusTitle,
-            &m_deviceDot,
-            &m_deviceStatus,
-            deviceCard),
-        0,
-        Qt::AlignVCenter);
-    deviceLayout->addLayout(deviceHeader);
-
-    m_deviceImage = new QLabel(deviceCard);
-    m_deviceImage->setObjectName(QStringLiteral("deviceArtwork"));
-    m_deviceImage->setAlignment(Qt::AlignCenter);
-    m_deviceImage->setMinimumHeight(135);
-    m_deviceImage->setVisible(false);
-    m_deviceImage->clear();
-    deviceLayout->addWidget(m_deviceImage);
-
-    deviceLayout->addStretch();
-
-    detailLayout->insertWidget(0, deviceCard);
-    dashboard->addWidget(detailCard, 1);
-    root->addLayout(dashboard, 1);
-    outer->addWidget(m_content, 20);
-    outer->addStretch(1);
+    stageHostLayout->addWidget(m_content, 1);
+    shellLayout->addWidget(stageHost, 1);
     setCentralWidget(central);
 
-    m_styleTemplate = QStringLiteral(R"(
-        QMainWindow, QDialog#debugWindow { background: #0b0c0f; }
-        QWidget {
-            color: #f3f4f6;
-            font-family: "Inter", "Noto Sans", sans-serif;
-            font-size: 13px;
-        }
-        QWidget#surface { background: #0d0f13; }
-        QWidget#content { background: transparent; }
-        QMenuBar {
-            background: #111111;
-            color: #b6b6b6;
-            border-bottom: 1px solid #292929;
-            padding: 3px 8px;
-        }
-        QMenuBar::item {
-            background: transparent;
-            padding: 6px 10px;
-        }
-        QMenuBar::item:selected { background: #292929; color: #ffffff; }
-        QMenu {
-            background: #1b1b1b;
-            color: #dddddd;
-            border: 1px solid #343434;
-            padding: 5px;
-        }
-        QMenu::item { padding: 7px 26px 7px 10px; }
-        QMenu::item:selected { background: #303030; color: #ffffff; }
-        QListWidget#deviceList {
-            background: transparent;
-            border: none;
-            outline: none;
-            color: #c9c9c9;
-        }
-        QListWidget#deviceList::item {
-            border: 1px solid transparent;
-            border-left: 3px solid transparent;
-            border-radius: 8px;
-            padding: 12px 11px;
-            margin: 2px 0;
-        }
-        QListWidget#deviceList::item:hover {
-            background: #20242b;
-            color: #ffffff;
-        }
-        QListWidget#deviceList::item:selected {
-            background: #272b33;
-            border-color: #373c46;
-            border-left-color: #e34f6a;
-            color: #ffffff;
-        }
-        QListWidget#deviceList::item:selected:focus {
-            border-color: #7cc7ff;
-        }
-        QLabel#emptyDevices { padding: 16px; }
-        QWidget#batterySection { border-top: 1px solid #303030; }
-        QLabel#title {
-            color: #ffffff;
-            font-size: 24px;
-            font-weight: 760;
-            letter-spacing: 0.8px;
-        }
-        QLabel#subtitle {
-            color: #7f8793;
-            font-size: 12px;
-            padding-top: 2px;
-        }
-        QFrame#card {
-            background: #16191e;
-            border: 1px solid #292e36;
-            border-radius: 16px;
-        }
-        QLabel[role="eyebrow"] {
-            color: #8c8c8c;
-            font-size: 10px;
-            font-weight: 750;
-            letter-spacing: 1.4px;
-        }
-        QLabel[role="muted"] { color: #9c9c9c; }
-        QLabel#batteryHeadline {
-            color: #ffffff;
-            font-size: 24px;
-            font-weight: 700;
-        }
-        QLabel#batteryHeadline[compactHeadline="true"] { font-size: 18px; }
-        QLabel#batteryHeadline[tone="problem"] { color: #ef7777; }
-        QLabel#deviceName {
-            color: #ffffff;
-            font-size: 17px;
-            font-weight: 700;
-        }
-        QLabel#deviceArtwork { background: transparent; }
-        QLabel#sectionTitle {
-            color: #ffffff;
-            font-size: 16px;
-            font-weight: 700;
-        }
-        QLabel[role="statusTitle"] {
-            color: #dedede;
-            font-size: 12px;
-            font-weight: 650;
-        }
-        QLabel[role="statusDot"] {
-            border-radius: 5px;
-            background: #7a808a;
-        }
-        QLabel[role="statusDot"][tone="off"] { background: #7a808a; }
-        QLabel[role="statusDot"][tone="ok"] {
-            background: #55e89b;
-            border: 1px solid #9affc7;
-        }
-        QLabel[role="statusDot"][tone="warn"],
-        QLabel[role="statusDot"][tone="problem"] {
-            background: #df6464;
-            border: 1px solid #f28c8c;
-        }
-        QLabel[role="statusDetail"] { color: #9c9c9c; }
-        QLabel[role="statusDetail"][tone="ok"] { color: #65e6a0; }
-        QLabel[role="statusDetail"][tone="problem"] { color: #ef7777; }
-        QLabel[role="counter"] {
-            background: #282828;
-            color: #b9b9b9;
-            border-radius: 9px;
-            padding: 4px 9px;
-            font-size: 10px;
-        }
-        QPushButton {
-            min-height: 18px;
-            padding: 8px 13px;
-            border: 1px solid transparent;
-            border-radius: 3px;
-            font-weight: 600;
-        }
-        QPushButton[role="quiet"] {
-            background: #262626;
-            color: #d0d0d0;
-            border: 1px solid #3a3a3a;
-        }
-        QPushButton[role="quiet"]:hover { background: #313131; }
-        QPushButton:disabled {
-            background: #202020;
-            color: #616161;
-            border-color: #2b2b2b;
-        }
-        QPushButton:focus {
-            border: 2px solid #7cc7ff;
-            padding: 7px 12px;
-        }
-        QTabWidget::pane {
-            background: #161616;
-            border: 1px solid #303030;
-            border-radius: 0;
-        }
-        QTabBar::tab {
-            background: #191919;
-            color: #999999;
-            border: 1px solid #303030;
-            padding: 8px 16px;
-        }
-        QTabBar::tab:selected { background: #303030; color: #ffffff; }
-        QTabBar::tab:selected:focus { border-color: #7cc7ff; }
-        QPlainTextEdit#logView,
-        QTableWidget#reportTable {
-            background: #121212;
-            alternate-background-color: #181818;
-            color: #cecece;
-            border: 1px solid #303030;
-            border-radius: 9px;
-            selection-background-color: #3a1b25;
-            selection-color: #ffffff;
-        }
-        QPlainTextEdit#logView:focus,
-        QTableWidget#reportTable:focus { border-color: #7cc7ff; }
-        QHeaderView::section {
-            background: #202020;
-            color: #949494;
-            border: none;
-            border-bottom: 1px solid #303030;
-            padding: 8px;
-            font-size: 10px;
-            font-weight: 700;
-        }
-        QTableCornerButton::section {
-            background: #202020;
-            border: none;
-        }
-        QScrollBar:vertical {
-            background: transparent;
-            width: 10px;
-            margin: 3px;
-        }
-        QScrollBar::handle:vertical {
-            background: #3b3b3b;
-            border-radius: 3px;
-            min-height: 24px;
-        }
-        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-        QToolTip {
-            background: #292929;
-            color: #f4f5f7;
-            border: 1px solid #444444;
-            padding: 5px;
-        }
-    )");
-    applyTextScale();
+    applyThemeAndScale();
     retranslateUi();
 }
 
 void MainWindow::changeEvent(QEvent *event)
 {
     QMainWindow::changeEvent(event);
-    if (event->type() == QEvent::LanguageChange && m_title != nullptr) {
+    if (event->type() == QEvent::LanguageChange && m_deviceLabel != nullptr) {
         retranslateUi();
     }
 }
@@ -667,13 +542,17 @@ void MainWindow::changeEvent(QEvent *event)
 bool MainWindow::event(QEvent *event)
 {
     const bool handled = QMainWindow::event(event);
-    if (event->type() == QEvent::ApplicationFontChange
-        && !m_styleTemplate.isEmpty()) {
+    if (event->type() == QEvent::ApplicationFontChange && m_content != nullptr) {
         // Restyling here would run in the middle of Qt's own font update.
         QTimer::singleShot(0, this, [this] {
-            applyTextScale();
+            applyThemeAndScale();
             rebuildDeviceList();
         });
+    } else if (
+        event->type() == QEvent::ApplicationPaletteChange
+        && m_content != nullptr
+        && m_themePreference == ThemePreference::System) {
+        QTimer::singleShot(0, this, [this] { applyThemeAndScale(); });
     }
     return handled;
 }
@@ -697,12 +576,12 @@ void MainWindow::retranslateUi()
     setWindowTitle(tr("MSI Keyboard"));
     m_settingsMenu->setTitle(tr("Settings"));
     m_languageMenu->setTitle(tr("Language"));
-    m_designMenu->setTitle(tr("Layout"));
     m_englishAction->setText(tr("English"));
     m_russianAction->setText(tr("Russian"));
-    m_balancedDesignAction->setText(tr("Balanced"));
-    m_compactDesignAction->setText(tr("Compact"));
-    m_showcaseDesignAction->setText(tr("Showcase"));
+    m_themeMenu->setTitle(tr("Theme"));
+    m_systemThemeAction->setText(tr("System"));
+    m_darkThemeAction->setText(tr("Dark"));
+    m_lightThemeAction->setText(tr("Light"));
     m_keepInTrayAction->setText(tr("Close to Tray"));
     m_quitAction->setText(tr("Quit"));
     m_debugMenu->setTitle(tr("Debug"));
@@ -715,13 +594,10 @@ void MainWindow::retranslateUi()
     m_englishAction->setChecked(language == QStringLiteral("en"));
     m_russianAction->setChecked(language == QStringLiteral("ru"));
 
-    m_title->setText(tr("MSI Keyboard manager for Linux"));
-    m_subtitle->setText(tr("Connection, transport, and battery at a glance"));
-    m_deviceListCaption->setText(tr("DEVICES"));
-    m_emptyDevices->setText(tr("Connect a supported MSI keyboard."));
-    m_batteryCaption->setText(tr("BATTERY"));
-    m_deviceCaption->setText(tr("SELECTED DEVICE"));
-    m_deviceStatusTitle->setText(tr("Status"));
+    m_deviceListCaption->setText(tr("Keyboards"));
+    m_emptyTitle->setText(tr("No MSI keyboard detected"));
+    m_emptyDevices->setText(
+        tr("Connect a supported MSI keyboard or its USB receiver."));
     if (m_trayIndicator != nullptr) {
         m_trayIndicator->retranslateUi();
     }
@@ -744,17 +620,16 @@ MainWindow::profileForDevice(const SupportedDevice &device) const
     return found == m_profiles.cend() ? nullptr : &found.value();
 }
 
-void MainWindow::setDesign(const UiDesign design, const bool persist)
+void MainWindow::setThemePreference(
+    const ThemePreference preference, const bool persist)
 {
-    m_design = design;
+    m_themePreference = preference;
     if (persist) {
-        const QString value =
-            design == UiDesign::Compact    ? QStringLiteral("compact")
-            : design == UiDesign::Showcase ? QStringLiteral("showcase")
-                                           : QStringLiteral("balanced");
-        QSettings().setValue(QStringLiteral("ui/design"), value);
+        QSettings().setValue(
+            QStringLiteral("ui/theme"),
+            themePreferenceKey(preference));
     }
-    applyDesign();
+    applyThemeAndScale();
 }
 
 void MainWindow::setKeepInTray(const bool enabled, const bool persist)
@@ -774,17 +649,59 @@ void MainWindow::setKeepInTray(const bool enabled, const bool persist)
     QApplication::setQuitOnLastWindowClosed(!enabled);
 }
 
-void MainWindow::applyTextScale()
+void MainWindow::applyThemeAndScale()
 {
+    const MetricsTokens &m = metrics();
     m_textScale = std::clamp(
         QFontInfo(QApplication::font()).pixelSize() / kReferenceFontPixels,
         1.0,
         2.0);
-    setStyleSheet(scaledStyleSheet(m_styleTemplate, m_textScale));
+    m_resolvedTheme = resolveTheme(m_themePreference, QApplication::palette());
+
+    const QString qss =
+        buildApplicationStyleSheet(m_resolvedTheme, m_textScale);
+    setStyleSheet(qss);
     if (m_debugWindow != nullptr) {
-        m_debugWindow->setStyleSheet(styleSheet());
+        m_debugWindow->setStyleSheet(qss);
     }
-    applyDesign();
+
+    setMinimumSize(
+        std::min(qRound(m.minWindowWidth * m_textScale), 1200),
+        std::min(qRound(m.minWindowHeight * m_textScale), 860));
+
+    if (m_deviceRail != nullptr) {
+        const int railW =
+            std::min(qRound(m.railWidth * m_textScale), 288);
+        m_deviceRail->setFixedWidth(railW);
+    }
+    if (auto *delegate =
+            dynamic_cast<DeviceListDelegate *>(m_deviceListDelegate);
+        delegate != nullptr) {
+        delegate->setTheme(m_resolvedTheme);
+        delegate->setTextScale(m_textScale);
+        if (m_deviceList != nullptr) {
+            m_deviceList->viewport()->update();
+        }
+    }
+    if (m_devicePlinth != nullptr) {
+        m_devicePlinth->setTheme(m_resolvedTheme);
+    }
+    if (m_emptyPlinth != nullptr) {
+        m_emptyPlinth->setTheme(m_resolvedTheme);
+    }
+    if (m_batteryGauge != nullptr) {
+        m_batteryGauge->setTheme(m_resolvedTheme);
+        m_batteryGauge->setTextScale(m_textScale);
+    }
+
+    if (m_systemThemeAction != nullptr) {
+        m_systemThemeAction->setChecked(
+            m_themePreference == ThemePreference::System);
+        m_darkThemeAction->setChecked(
+            m_themePreference == ThemePreference::Dark);
+        m_lightThemeAction->setChecked(
+            m_themePreference == ThemePreference::Light);
+    }
 }
 
 void MainWindow::updateBatteryPollInterval()
@@ -815,80 +732,13 @@ bool MainWindow::isReceiverSilent(const DeviceRuntime &runtime) const
                   == runtime.device.definition.dongleProductId;
 }
 
-void MainWindow::applyDesign()
+void MainWindow::setStatus(const QString &tone, const QString &text)
 {
-    if (m_content == nullptr || m_contentLayout == nullptr
-        || m_dashboardLayout == nullptr || m_deviceListCard == nullptr
-        || m_batterySection == nullptr || m_deviceImage == nullptr
-        || m_batteryGauge == nullptr) {
-        return;
-    }
-
-    int maximumWidth = 1280;
-    int minimumWindowWidth = 840;
-    int minimumWindowHeight = 620;
-    int sidebarWidth = 270;
-    int outerMargin = 24;
-    int dashboardGap = 16;
-    int artworkHeight = 170;
-    int gaugeSize = 240;
-    if (m_design == UiDesign::Compact) {
-        maximumWidth = 1060;
-        minimumWindowWidth = 760;
-        minimumWindowHeight = 540;
-        sidebarWidth = 235;
-        outerMargin = 18;
-        dashboardGap = 12;
-        artworkHeight = 130;
-        gaugeSize = 210;
-    } else if (m_design == UiDesign::Showcase) {
-        maximumWidth = 1440;
-        minimumWindowWidth = 920;
-        minimumWindowHeight = 680;
-        sidebarWidth = 300;
-        outerMargin = 32;
-        dashboardGap = 22;
-        artworkHeight = 220;
-        gaugeSize = 280;
-    }
-
-    sidebarWidth = qRound(sidebarWidth * m_textScale);
-    setMinimumSize(
-        qRound(minimumWindowWidth * m_textScale),
-        qRound(minimumWindowHeight * m_textScale));
-    m_batteryValue->setMinimumWidth(qRound(190 * m_textScale));
-    m_content->setMaximumWidth(maximumWidth);
-    m_contentLayout->setContentsMargins(
-        outerMargin,
-        outerMargin - 4,
-        outerMargin,
-        outerMargin);
-    m_contentLayout->setSpacing(dashboardGap);
-    m_dashboardLayout->setSpacing(dashboardGap);
-    m_deviceListCard->setMinimumWidth(sidebarWidth);
-    m_deviceListCard->setMaximumWidth(sidebarWidth);
-    m_deviceImage->setMinimumHeight(artworkHeight);
-    m_batterySection->setMinimumHeight(180);
-    m_batteryGauge->setPreferredSize(gaugeSize);
-    m_batteryGauge->setMaximumSize(gaugeSize, gaugeSize);
-
-    m_balancedDesignAction->setChecked(m_design == UiDesign::Balanced);
-    m_compactDesignAction->setChecked(m_design == UiDesign::Compact);
-    m_showcaseDesignAction->setChecked(m_design == UiDesign::Showcase);
-}
-
-void MainWindow::setStatus(
-    QLabel *dot, QLabel *detail, const QString &tone, const QString &text)
-{
-    dot->setProperty("tone", tone);
-    detail->setProperty("tone", tone);
-    detail->setText(text);
-    if (auto *glow =
-            qobject_cast<QGraphicsDropShadowEffect *>(dot->graphicsEffect())) {
-        glow->setEnabled(tone == QStringLiteral("ok"));
-    }
-    refreshStyle(dot);
-    refreshStyle(detail);
+    m_deviceDot->setProperty("tone", tone);
+    m_deviceStatus->setProperty("tone", tone);
+    m_deviceStatus->setText(text);
+    refreshStyle(m_deviceDot);
+    refreshStyle(m_deviceStatus);
 }
 
 void MainWindow::logDebug(const QString &message)
@@ -1007,6 +857,9 @@ QString MainWindow::deviceListStatus(const DeviceRuntime &runtime) const
     case ConnectionState::Probing:
         return tr("Checking connection");
     case ConnectionState::Connected:
+        if (runtime.activeProductId != 0) {
+            return transportName(runtime.device, runtime.activeProductId);
+        }
         return transportName(runtime.device);
     case ConnectionState::AccessDenied:
         return tr("HID access required");
@@ -1018,36 +871,88 @@ QString MainWindow::deviceListStatus(const DeviceRuntime &runtime) const
 
 void MainWindow::rebuildDeviceList()
 {
-    if (m_deviceList == nullptr) {
+    if (m_deviceList == nullptr || m_deviceRail == nullptr) {
         return;
+    }
+
+    QHash<QString, int> nameTotals;
+    for (const QString &deviceId : std::as_const(m_deviceOrder)) {
+        const auto found = m_devices.constFind(deviceId);
+        if (found != m_devices.cend()) {
+            ++nameTotals[deviceName(found->device)];
+        }
     }
 
     const QSignalBlocker blocker(m_deviceList);
     m_deviceList->clear();
     m_deviceList->ensurePolished();
-    const int itemHeight =
-        QFontMetrics(m_deviceList->font()).lineSpacing() * 2 + 36;
+    QHash<QString, int> nameOccurrences;
     for (const QString &deviceId : std::as_const(m_deviceOrder)) {
         const auto found = m_devices.constFind(deviceId);
         if (found == m_devices.cend()) {
             continue;
         }
         const DeviceRuntime &runtime = found.value();
+        const QString baseName = deviceName(runtime.device);
+        QString label = baseName;
+        if (nameTotals.value(baseName) > 1) {
+            label = QStringLiteral("%1 #%2").arg(baseName).arg(
+                ++nameOccurrences[baseName]);
+        }
+        QString statusLine = deviceListStatus(runtime);
+        if (runtime.battery.has_value()) {
+            statusLine = QStringLiteral("%1% · %2")
+                             .arg(runtime.battery->percent)
+                             .arg(statusLine);
+        }
+        QString itemTone = QStringLiteral("off");
+        switch (runtime.connectionState) {
+        case ConnectionState::Probing:
+            itemTone = QStringLiteral("warn");
+            break;
+        case ConnectionState::AccessDenied:
+            itemTone = QStringLiteral("problem");
+            break;
+        case ConnectionState::Unresponsive:
+            itemTone = isReceiverSilent(runtime) ? QStringLiteral("off")
+                                                 : QStringLiteral("problem");
+            break;
+        case ConnectionState::Connected:
+            if (runtime.battery.has_value()) {
+                const BatteryReading &br = *runtime.battery;
+                if (br.charging.value_or(false)) {
+                    itemTone = br.percent >= 100 ? QStringLiteral("ok")
+                                                 : QStringLiteral("charging");
+                } else if (isLowBattery(br)) {
+                    itemTone = QStringLiteral("problem");
+                } else if (br.percent <= 30) {
+                    itemTone = QStringLiteral("warn");
+                } else {
+                    itemTone = QStringLiteral("ok");
+                }
+            } else if (isBatteryUnavailableOverUsb(runtime)) {
+                itemTone = QStringLiteral("cable");
+            } else {
+                itemTone = QStringLiteral("ok");
+            }
+            break;
+        case ConnectionState::Absent:
+            break;
+        }
+
         auto *item = new QListWidgetItem(
-            QStringLiteral("%1\n%2").arg(
-                deviceName(runtime.device),
-                deviceListStatus(runtime)),
+            QStringLiteral("%1\n%2").arg(label, statusLine),
             m_deviceList);
         item->setData(Qt::UserRole, deviceId);
-        item->setSizeHint(QSize(0, itemHeight));
+        item->setData(kRoleTitle, label);
+        item->setData(kRoleSubtitle, statusLine);
+        item->setData(kRoleTone, itemTone);
         if (deviceId == m_selectedDeviceId) {
             m_deviceList->setCurrentItem(item);
         }
     }
 
-    const bool empty = m_deviceOrder.isEmpty();
-    m_deviceList->setVisible(!empty);
-    m_emptyDevices->setVisible(empty);
+    m_deviceRail->setVisible(m_deviceOrder.size() > 1);
 }
 
 void MainWindow::selectDevice(
@@ -1111,7 +1016,7 @@ void MainWindow::showDeviceArtwork(QListWidgetItem *item)
     const QString image =
         artwork.isEmpty()
             ? QString()
-            : QStringLiteral("<br/><img src='%1' width='360'/>").arg(artwork);
+            : QStringLiteral("<br/><img src='%1' width='320'/>").arg(artwork);
     const QString popover =
         QStringLiteral("<div style='white-space:nowrap'><b>%1 · %2</b>%3</div>")
             .arg(
@@ -1240,43 +1145,53 @@ void MainWindow::refreshConnectionUi()
 {
     updateBatteryPollInterval();
     refreshTrayIndicator();
+    const ColorTokens &c = colorsFor(m_resolvedTheme);
     const DeviceRuntime *runtime = selectedDevice();
     if (runtime == nullptr) {
-        m_deviceLabel->setText(tr("No MSI keyboard detected"));
-        m_deviceImage->setVisible(false);
+        m_emptyState->setVisible(true);
+        m_deviceView->setVisible(false);
         m_batterySection->setVisible(false);
         m_batteryGauge->setDeviceConnected(false);
         m_batteryGauge->setCharging(false);
         m_batteryGauge->setValue(std::nullopt);
         setStatus(
-            m_deviceDot,
-            m_deviceStatus,
             QStringLiteral("off"),
             tr("No supported keyboard detected"));
         return;
     }
 
-    const QString name = deviceName(runtime->device);
+    m_emptyState->setVisible(false);
+    m_deviceView->setVisible(true);
+
+    const QString baseName = deviceName(runtime->device);
+    QString displayTitle = baseName;
+    int sameNameCount = 0;
+    int selectedIndex = 0;
+    for (const QString &deviceId : std::as_const(m_deviceOrder)) {
+        const auto found = m_devices.constFind(deviceId);
+        if (found != m_devices.cend()
+            && deviceName(found->device) == baseName) {
+            ++sameNameCount;
+            if (deviceId == m_selectedDeviceId) {
+                selectedIndex = sameNameCount;
+            }
+        }
+    }
+    if (sameNameCount > 1 && selectedIndex > 0) {
+        displayTitle = QStringLiteral("%1 #%2").arg(baseName).arg(selectedIndex);
+    }
     const QString transport = transportName(runtime->device);
     const QString connectionTransport =
         runtime->activeProductId == 0
             ? transport
             : transportName(runtime->device, runtime->activeProductId);
-    m_deviceLabel->setText(QStringLiteral("%1 · %2").arg(name, transport));
+    m_deviceLabel->setText(displayTitle);
 
-    QPixmap artwork(runtime->device.definition.artworkResourceString());
-    m_deviceImage->setPixmap(QPixmap());
-    m_deviceImage->setText(QString());
-    if (!artwork.isNull()) {
-        m_deviceImage->setPixmap(artwork.scaled(
-            320,
-            175,
-            Qt::KeepAspectRatio,
-            Qt::SmoothTransformation));
-    } else {
-        m_deviceImage->setText(name);
-    }
-    m_deviceImage->setVisible(true);
+    const QString artworkPath =
+        runtime->device.definition.artworkResourceString();
+    QPixmap artwork = artworkPath.isEmpty() ? QPixmap() : QPixmap(artworkPath);
+    m_devicePlinth->setDeviceName(displayTitle);
+    m_devicePlinth->setArtwork(artwork);
 
     const bool supportsBattery = runtime->device.supportsBattery();
     const bool connected =
@@ -1286,25 +1201,60 @@ void MainWindow::refreshConnectionUi()
     const bool charging = batteryUnavailableOverUsb
                           || (runtime->battery.has_value()
                               && runtime->battery->charging.value_or(false));
+    const bool low =
+        runtime->battery.has_value() && isLowBattery(*runtime->battery);
+    const bool silent = isReceiverSilent(*runtime);
+
+    m_devicePlinth->setDimmed(silent);
+    if (low || runtime->connectionState == ConnectionState::AccessDenied
+        || (runtime->connectionState == ConnectionState::Unresponsive
+            && !silent)) {
+        m_devicePlinth->setGlow(c.statusDanger, true);
+    } else if (charging && runtime->battery.has_value()) {
+        m_devicePlinth->setGlow(
+            runtime->battery->percent >= 100 ? c.statusOk : c.statusCharging,
+            true);
+    } else if (connected) {
+        m_devicePlinth->setGlow(c.accent, true);
+    } else {
+        m_devicePlinth->setGlow(c.statusMuted, false);
+    }
+
     m_batterySection->setVisible(supportsBattery);
     m_batteryGauge->setDeviceConnected(connected);
     m_batteryGauge->setCharging(charging);
+
     const bool compactHeadline = batteryUnavailableOverUsb;
-    const QString headlineTone =
-        runtime->battery.has_value() && isLowBattery(*runtime->battery)
-            ? QStringLiteral("problem")
-            : QString();
+    QString headlineTone;
+    if (low || runtime->connectionState == ConnectionState::AccessDenied) {
+        headlineTone = QStringLiteral("problem");
+    } else if (
+        runtime->battery.has_value()
+        && runtime->battery->charging.value_or(false)) {
+        headlineTone = runtime->battery->percent >= 100
+                           ? QStringLiteral("full")
+                           : QStringLiteral("charging");
+    } else if (
+        runtime->battery.has_value() && runtime->battery->percent <= 30) {
+        headlineTone = QStringLiteral("warn");
+    } else if (runtime->connectionState == ConnectionState::Probing) {
+        headlineTone = QStringLiteral("warn");
+    } else if (runtime->battery.has_value() || batteryUnavailableOverUsb) {
+        headlineTone = QStringLiteral("ok");
+    }
+
     if (m_batteryValue->property("compactHeadline").toBool() != compactHeadline
         || m_batteryValue->property("tone").toString() != headlineTone) {
         m_batteryValue->setProperty("compactHeadline", compactHeadline);
         m_batteryValue->setProperty("tone", headlineTone);
         refreshStyle(m_batteryValue);
     }
+
+    QString stateDetail;
     if (supportsBattery) {
         if (runtime->battery.has_value()) {
             const BatteryReading &reading = *runtime->battery;
             m_batteryGauge->setValue(reading.percent);
-            const bool low = isLowBattery(reading);
             if (reading.charging.value_or(false)) {
                 m_batteryValue->setText(
                     reading.percent >= 100 ? tr("Fully charged")
@@ -1313,76 +1263,61 @@ void MainWindow::refreshConnectionUi()
                 m_batteryValue->setText(
                     low ? tr("Low battery") : tr("On battery"));
             }
-            m_batteryState->setText(
+            stateDetail =
                 low ? tr("Connect the cable to charge the keyboard.")
-                    : QString());
+                    : QString();
         } else {
             m_batteryGauge->setValue(std::nullopt);
             if (batteryUnavailableOverUsb) {
                 m_batteryValue->setText(tr("Battery unavailable over USB"));
-                m_batteryState->setText(tr("Connected by cable."));
+                stateDetail = tr("Connected by cable.");
             } else {
                 switch (runtime->connectionState) {
                 case ConnectionState::AccessDenied:
                     m_batteryValue->setText(tr("HID access required"));
-                    m_batteryState->setText(
-                        tr("Linux denied access to the keyboard. Reinstall the "
-                           "application package, then reconnect the keyboard "
-                           "or its receiver."));
+                    stateDetail = tr(
+                        "Linux denied access to the keyboard. Reinstall the "
+                        "application package, then reconnect the keyboard "
+                        "or its receiver.");
                     break;
                 case ConnectionState::Unresponsive:
                     m_batteryValue->setText(tr("No response"));
-                    m_batteryState->setText(
-                        isReceiverSilent(*runtime)
+                    stateDetail =
+                        silent
                             ? tr("The keyboard may be asleep or switched off. "
                                  "Press any key to wake it.")
                             : tr("The USB transport is present, but "
-                                 "the keyboard did not answer."));
+                                 "the keyboard did not answer.");
                     break;
                 default:
                     m_batteryValue->setText(tr("Reading battery…"));
-                    m_batteryState->setText(tr("Waiting for battery data."));
+                    stateDetail = tr("Waiting for battery data.");
                     break;
                 }
             }
         }
     }
+    m_batteryState->setText(stateDetail);
+    m_batteryState->setVisible(!stateDetail.isEmpty());
 
     switch (runtime->connectionState) {
     case ConnectionState::Absent:
-        setStatus(
-            m_deviceDot,
-            m_deviceStatus,
-            QStringLiteral("off"),
-            tr("Disconnected"));
+        setStatus(QStringLiteral("off"), tr("Disconnected"));
         break;
     case ConnectionState::Probing:
-        setStatus(
-            m_deviceDot,
-            m_deviceStatus,
-            QStringLiteral("off"),
-            tr("Checking connection"));
+        setStatus(QStringLiteral("warn"), tr("Checking connection"));
         break;
     case ConnectionState::Connected:
         setStatus(
-            m_deviceDot,
-            m_deviceStatus,
             QStringLiteral("ok"),
             tr("Connected via %1").arg(connectionTransport));
         break;
     case ConnectionState::AccessDenied:
-        setStatus(
-            m_deviceDot,
-            m_deviceStatus,
-            QStringLiteral("problem"),
-            tr("Permission problem"));
+        setStatus(QStringLiteral("problem"), tr("Permission problem"));
         break;
     case ConnectionState::Unresponsive:
         setStatus(
-            m_deviceDot,
-            m_deviceStatus,
-            isReceiverSilent(*runtime) ? QStringLiteral("off")
-                                       : QStringLiteral("problem"),
+            silent ? QStringLiteral("off") : QStringLiteral("problem"),
             tr("Keyboard not responding"));
         break;
     }

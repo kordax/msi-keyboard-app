@@ -17,7 +17,8 @@ colors:
   dark-accent-soft: "#b89242"
   dark-status-ok: "#5cd996"
   dark-status-charging: "#6cc4ff"
-  dark-status-warn: "#f2c15a"
+  dark-status-cable: "#f5cc60"
+  dark-status-warn: "#f09448"
   dark-status-danger: "#ff7e75"
   dark-focus: "#7cc7ff"
   dark-track: "#22222a"
@@ -36,7 +37,8 @@ colors:
   light-accent-soft: "#b5893d"
   light-status-ok: "#1b6e44"
   light-status-charging: "#1a5a9e"
-  light-status-warn: "#8c5a08"
+  light-status-cable: "#855810"
+  light-status-warn: "#a8500b"
   light-status-danger: "#b82e28"
   light-focus: "#1a64b8"
   light-track: "#dcd5c4"
@@ -92,12 +94,12 @@ components:
     rounded: "{rounded.plinth}"
     padding: "{spacing.plinth-pad}"
   button-quiet-dark:
-    backgroundColor: "{colors.dark-plinth}"
+    backgroundColor: "{colors.dark-elevated}"
     textColor: "{colors.dark-text-primary}"
     rounded: "{rounded.control}"
     padding: "7px 14px"
   button-quiet-light:
-    backgroundColor: "{colors.light-plinth}"
+    backgroundColor: "{colors.light-elevated}"
     textColor: "{colors.light-text-primary}"
     rounded: "{rounded.control}"
     padding: "7px 14px"
@@ -150,8 +152,8 @@ A restrained studio palette pairing warm low-chroma neutrals with a single honey
 
 ### Semantic States
 - **Connected Emerald (`statusOk`)** (`#5cd996` dark / `#1b6e44` light): Live connection dot and full-charge state.
-- **Charging Sky (`statusCharging`)** (`#6cc4ff` dark / `#1a5a9e` light): Active charging indicator with known percentage.
-- **Caution Amber (`statusWarn`)** (`#f2c15a` dark / `#8c5a08` light): Moderate battery range (16% to 30%) and probing indicator in the tray.
+- **Charging Sky (`statusCharging`)** (`#6cc4ff` dark / `#1a5a9e` light): Active charging below 100% across `BatteryGauge`, headline, plinth glow, and tray icon.
+- **Caution Amber (`statusWarn`)** (`#f09448` dark / `#a8500b` light): Moderate battery range (16% to 30%) and connection probing across window and tray.
 - **Critical Coral (`statusDanger`)** (`#ff7e75` dark / `#b82e28` light): Low battery (15% and below) and HID permission errors.
 - **Focus Azure (`focusRing`)** (`#7cc7ff` dark / `#1a64b8` light): Unmistakable 2 px keyboard focus outline across all interactive controls.
 
@@ -172,7 +174,7 @@ A restrained studio palette pairing warm low-chroma neutrals with a single honey
 - **Headline** (SemiBold 600, 26 px base): Selected keyboard name in the stage header (never prefixed by an eyebrow label).
 - **Title** (SemiBold 600, 16-18 px base): Battery state headline (`On battery`, `Low battery`, `Charging`, `HID access required`) and Debug section headers.
 - **Body** (Regular 400, 13 px base): Connection details, actionable recovery notes, menu items, and device list entries.
-- **Label** (SemiBold 600, 10-11 px base): Luminous Beam scale ticks (`0`, `25`, `50`, `75`, `100`), packet counter badge, and table column headers.
+- **Label** (SemiBold 600, 10-11 px base): Luminous Beam scale ticks (`0`, `50`, `100%` with quarter ticks at 25% and 75%), packet counter badge, and table column headers.
 
 ### Named Rules
 **The Zero-Eyebrow Rule.** Never place uppercase micro-labels above headings (`SELECTED DEVICE`, `BATTERY`, `DEVICES`). Let the model name, status capsule, and large battery readout establish hierarchy by scale and spatial grouping alone.
@@ -203,7 +205,7 @@ Depth is conveyed through tonal surface stepping rather than drop shadows. Windo
 
 ### Luminous Beam (`BatteryGauge`)
 - **Shape:** Full-width horizontal instrument (minimum 260 x 74 px, preferred 560 x 86 px).
-- **Structure:** Large tabular percentage (or gold lightning bolt when connected over direct USB without percentage, or calm en-dash when unknown) on the left; 6 px rounded track on the right with gradient fill, subtle luminous endpoint knob, and subtle 0 / 25 / 50 / 75 / 100 scale markers below.
+- **Structure:** Large tabular percentage (or gold lightning bolt when connected over direct USB without percentage, or calm geometric dash when unknown) on the left; 6 px rounded track on the right with gradient fill, subtle luminous endpoint knob, quarter ticks (0 / 25 / 50 / 75 / 100), and quiet `0`, `50`, `100%` labels below. Direct USB without percentage tints the track uniformly without a position marker so it never reads as 0%.
 - **States:** Smooth cubic ease animation (350-900 ms) between numeric values; distinct semantic colors for healthy, moderate, low (<=15%), charging, cable, and silent/disconnected; full screen-reader `accessibleName`.
 
 ### Adaptive Hardware Plinth (`DevicePlinth`)
@@ -219,7 +221,7 @@ Depth is conveyed through tonal surface stepping rather than drop shadows. Windo
 
 ### Buttons & Debug Tabs
 - **Buttons:** Quiet tonal buttons (8 px radius, 7 px 14 px padding) with clear hover background shift and 2 px focus border.
-- **Debug Tabs:** Flat tabs with a 2 px bottom accent line on the active tab, housing Logs and HID Telemetry tables with alternating row shading and monospace hex columns.
+- **Debug Tabs:** Flat tabs with a 2 px bottom accent line over a borderless transparent pane and a single 1 px hairline divider, housing monospace Logs and HID Telemetry tables with alternating row shading and full-packet HEX tooltips.
 
 ### System Tray Icon (`TrayIndicator`)
 - **Geometry:** Solid `#0e0f12` capsule with crisp pixel-aligned status border and bottom micro-beam level bar; dedicated tight pixel geometry at 16 px so digits and symbols stay legible on both dark and light desktop panels.

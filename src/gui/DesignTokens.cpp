@@ -1,5 +1,7 @@
 #include "DesignTokens.h"
 
+#include <QFontDatabase>
+
 #include <algorithm>
 
 namespace strikepro {
@@ -13,6 +15,14 @@ int scaledPx(const int basePx, const qreal textScale)
 QString hex(const QColor &color)
 {
     return color.name(QColor::HexRgb);
+}
+
+QString escapedFontFamily(const QString &family)
+{
+    QString escaped = family;
+    escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    escaped.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+    return escaped;
 }
 
 const ColorTokens kDarkTokens{
@@ -32,13 +42,15 @@ const ColorTokens kDarkTokens{
     .accentSoft = QColor(QStringLiteral("#b89242")),
     .statusOk = QColor(QStringLiteral("#5cd996")),
     .statusCharging = QColor(QStringLiteral("#6cc4ff")),
-    .statusCable = QColor(QStringLiteral("#f0c66b")),
-    .statusWarn = QColor(QStringLiteral("#f2c15a")),
+    .statusCable = QColor(QStringLiteral("#f5cc60")),
+    .statusWarn = QColor(QStringLiteral("#f09448")),
     .statusDanger = QColor(QStringLiteral("#ff7e75")),
     .statusMuted = QColor(QStringLiteral("#8f8a81")),
     .focusRing = QColor(QStringLiteral("#7cc7ff")),
     .trackBg = QColor(QStringLiteral("#22222a")),
+    .gaugeMidColor = QColor(QStringLiteral("#f2ce5c")),
     .beamKnobCore = QColor(QStringLiteral("#fff6dc")),
+    .beamKnobDangerCore = QColor(QStringLiteral("#ffd7d4")),
     .tableAltBg = QColor(QStringLiteral("#16161b")),
     .selectionBg = QColor(QStringLiteral("#2e271a")),
     .selectionText = QColor(QStringLiteral("#faf6ee")),
@@ -68,19 +80,21 @@ const ColorTokens kLightTokens{
     .statusOk = QColor(QStringLiteral("#1b6e44")),
     .statusCharging = QColor(QStringLiteral("#1a5a9e")),
     .statusCable = QColor(QStringLiteral("#855810")),
-    .statusWarn = QColor(QStringLiteral("#8c5a08")),
+    .statusWarn = QColor(QStringLiteral("#a8500b")),
     .statusDanger = QColor(QStringLiteral("#b82e28")),
     .statusMuted = QColor(QStringLiteral("#615c51")),
     .focusRing = QColor(QStringLiteral("#1a64b8")),
     .trackBg = QColor(QStringLiteral("#dcd5c4")),
+    .gaugeMidColor = QColor(QStringLiteral("#8c5a08")),
     .beamKnobCore = QColor(QStringLiteral("#7a5318")),
+    .beamKnobDangerCore = QColor(QStringLiteral("#b82e28")),
     .tableAltBg = QColor(QStringLiteral("#f5f1e7")),
     .selectionBg = QColor(QStringLiteral("#e6dbc3")),
     .selectionText = QColor(QStringLiteral("#1e1d1a")),
     .scrollbarHandle = QColor(QStringLiteral("#c0b8a6")),
     .tooltipBg = QColor(QStringLiteral("#ffffff")),
     .tooltipBorder = QColor(QStringLiteral("#cfc7b5")),
-    .trayBodyBg = QColor(QStringLiteral("#101114")),
+    .trayBodyBg = QColor(QStringLiteral("#0e0f12")),
     .trayTextPrimary = QColor(QStringLiteral("#ffffff")),
     .trayTextDanger = QColor(QStringLiteral("#ff9a94")),
 };
@@ -145,12 +159,15 @@ buildApplicationStyleSheet(const ResolvedTheme theme, const qreal textScale)
 
     const int basePx = scaledPx(m.fontBasePx, textScale);
     const int smallPx = scaledPx(m.fontSmallPx, textScale);
+    const int monoPx = scaledPx(m.fontBasePx - 1, textScale);
     const int devicePx = scaledPx(m.fontDeviceNamePx, textScale);
     const int sectionPx = scaledPx(m.fontSectionTitlePx, textScale);
     const int headlinePx = scaledPx(m.fontBatteryHeadlinePx, textScale);
     const int headlineCompactPx =
         scaledPx(m.fontBatteryHeadlineCompactPx, textScale);
     const int emptyTitlePx = scaledPx(m.fontEmptyTitlePx, textScale);
+    const QString fixedFontFamily = escapedFontFamily(
+        QFontDatabase::systemFont(QFontDatabase::FixedFont).family());
 
     QString qss = QStringLiteral(R"(
         QMainWindow, QDialog#debugWindow {
@@ -190,12 +207,31 @@ buildApplicationStyleSheet(const ResolvedTheme theme, const qreal textScale)
             padding: 5px;
         }
         QMenu::item {
-            padding: 7px 26px 7px 12px;
+            padding: 7px 26px 7px 26px;
             border-radius: 5px;
         }
         QMenu::item:selected {
             background: @surfaceSelected;
             color: @textPrimary;
+        }
+        QMenu::item:disabled {
+            color: @textMuted;
+            background: transparent;
+        }
+        QMenu::indicator {
+            width: 10px;
+            height: 10px;
+            margin-left: 8px;
+            border: 1px solid @borderStrong;
+            border-radius: 3px;
+            background: transparent;
+        }
+        QMenu::indicator:exclusive {
+            border-radius: 5px;
+        }
+        QMenu::indicator:checked {
+            background: @accent;
+            border-color: @accent;
         }
         QMenu::separator {
             height: 1px;
@@ -213,25 +249,8 @@ buildApplicationStyleSheet(const ResolvedTheme theme, const qreal textScale)
             outline: none;
             color: @textSecondary;
         }
-        QListWidget#deviceList::item {
-            border: 1px solid transparent;
-            border-radius: @controlRadiuspx;
-            padding: 10px 12px;
-            margin: 2px 0;
-        }
-        QListWidget#deviceList::item:hover {
-            background: @surfaceHover;
-            color: @textPrimary;
-        }
-        QListWidget#deviceList::item:selected {
-            background: @surfaceSelected;
-            border: 1px solid @divider;
-            color: @textPrimary;
-        }
-        QListWidget#deviceList::item:selected:focus,
-        QListWidget#deviceList::item:focus {
-            border: 2px solid @focusRing;
-            padding: 9px 11px;
+        QListWidget#deviceList:focus {
+            outline: none;
         }
         QLabel#deviceName {
             color: @textPrimary;
@@ -311,6 +330,9 @@ buildApplicationStyleSheet(const ResolvedTheme theme, const qreal textScale)
         QLabel#batteryHeadline[tone="ok"] {
             color: @accent;
         }
+        QLabel#batteryHeadline[tone="full"] {
+            color: @statusOk;
+        }
         QLabel#batteryHeadline[tone="charging"] {
             color: @statusCharging;
         }
@@ -329,7 +351,7 @@ buildApplicationStyleSheet(const ResolvedTheme theme, const qreal textScale)
             font-weight: 600;
         }
         QLabel[role="counter"] {
-            background: @surfacePlinth;
+            background: @surfaceElevated;
             color: @textSecondary;
             border: 1px solid @divider;
             border-radius: 10px;
@@ -350,9 +372,9 @@ buildApplicationStyleSheet(const ResolvedTheme theme, const qreal textScale)
             background: @surfaceHover;
         }
         QPushButton[role="quiet"] {
-            background: @surfacePlinth;
+            background: @surfaceElevated;
             color: @textPrimary;
-            border: 1px solid @divider;
+            border: 1px solid @borderStrong;
         }
         QPushButton[role="quiet"]:hover {
             background: @surfaceHover;
@@ -368,10 +390,12 @@ buildApplicationStyleSheet(const ResolvedTheme theme, const qreal textScale)
             padding: 6px 13px;
         }
         QTabWidget::pane {
-            background: @surfacePlinth;
-            border: 1px solid @divider;
-            border-radius: @cardRadiuspx;
-            top: -1px;
+            background: transparent;
+            border: none;
+            border-top: 1px solid @divider;
+        }
+        QTabWidget::tab-bar {
+            alignment: left;
         }
         QTabBar::tab {
             background: transparent;
@@ -403,6 +427,11 @@ buildApplicationStyleSheet(const ResolvedTheme theme, const qreal textScale)
             border-radius: @controlRadiuspx;
             selection-background-color: @selectionBg;
             selection-color: @selectionText;
+            font-family: "@fixedFont", "JetBrains Mono", "DejaVu Sans Mono", monospace;
+            font-size: @monoPxpx;
+        }
+        QTableWidget#reportTable::item {
+            padding: 4px 8px;
         }
         QPlainTextEdit#logView:focus,
         QTableWidget#reportTable:focus {
@@ -414,6 +443,7 @@ buildApplicationStyleSheet(const ResolvedTheme theme, const qreal textScale)
             border: none;
             border-bottom: 1px solid @divider;
             padding: 8px 10px;
+            font-family: "Inter", "Noto Sans", sans-serif;
             font-size: @smallPxpx;
             font-weight: 600;
         }
@@ -469,8 +499,10 @@ buildApplicationStyleSheet(const ResolvedTheme theme, const qreal textScale)
         {QStringLiteral("@scrollbarHandle"), hex(c.scrollbarHandle)},
         {QStringLiteral("@tooltipBg"), hex(c.tooltipBg)},
         {QStringLiteral("@tooltipBorder"), hex(c.tooltipBorder)},
+        {QStringLiteral("@fixedFont"), fixedFontFamily},
         {QStringLiteral("@basePx"), QString::number(basePx)},
         {QStringLiteral("@smallPx"), QString::number(smallPx)},
+        {QStringLiteral("@monoPx"), QString::number(monoPx)},
         {QStringLiteral("@devicePx"), QString::number(devicePx)},
         {QStringLiteral("@sectionPx"), QString::number(sectionPx)},
         {QStringLiteral("@headlinePx"), QString::number(headlinePx)},
@@ -478,7 +510,6 @@ buildApplicationStyleSheet(const ResolvedTheme theme, const qreal textScale)
          QString::number(headlineCompactPx)},
         {QStringLiteral("@emptyTitlePx"), QString::number(emptyTitlePx)},
         {QStringLiteral("@controlRadius"), QString::number(m.controlRadius)},
-        {QStringLiteral("@cardRadius"), QString::number(m.cardRadius)},
     };
     for (const auto &[placeholder, value] : replacements) {
         qss.replace(placeholder, value);

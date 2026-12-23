@@ -1,5 +1,6 @@
 #include "DebugWindow.h"
 
+#include "DesignTokens.h"
 #include "device/HidMonitor.h"
 
 #include <QAbstractItemView>
@@ -80,23 +81,25 @@ DebugWindow::DebugWindow(HidMonitor *monitor, QWidget *parent)
 
 void DebugWindow::buildUi(HidMonitor *monitor)
 {
+    const MetricsTokens &m = metrics();
     setObjectName(QStringLiteral("debugWindow"));
     setAttribute(Qt::WA_DeleteOnClose, false);
-    setMinimumSize(820, 520);
-    resize(1040, 680);
+    setMinimumSize(m.debugMinWidth, m.debugMinHeight);
+    resize(m.debugDefaultWidth, m.debugDefaultHeight);
 
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(18, 18, 18, 18);
+    root->setContentsMargins(20, 18, 20, 18);
     root->setSpacing(14);
 
     m_tabs = new QTabWidget(this);
 
     auto *logsTab = new QWidget(m_tabs);
     auto *logsLayout = new QVBoxLayout(logsTab);
-    logsLayout->setContentsMargins(12, 14, 12, 12);
-    logsLayout->setSpacing(10);
+    logsLayout->setContentsMargins(0, 16, 0, 0);
+    logsLayout->setSpacing(12);
 
     auto *logsHeader = new QHBoxLayout;
+    logsHeader->setSpacing(12);
     m_logsTitle = new QLabel(logsTab);
     m_logsTitle->setObjectName(QStringLiteral("sectionTitle"));
     m_clearLogsButton = new QPushButton(logsTab);
@@ -116,20 +119,21 @@ void DebugWindow::buildUi(HidMonitor *monitor)
 
     auto *telemetryTab = new QWidget(m_tabs);
     auto *telemetryLayout = new QVBoxLayout(telemetryTab);
-    telemetryLayout->setContentsMargins(12, 14, 12, 12);
-    telemetryLayout->setSpacing(10);
+    telemetryLayout->setContentsMargins(0, 16, 0, 0);
+    telemetryLayout->setSpacing(12);
 
     auto *telemetryHeader = new QHBoxLayout;
+    telemetryHeader->setSpacing(12);
     auto *telemetryTitles = new QVBoxLayout;
-    telemetryTitles->setSpacing(1);
+    telemetryTitles->setSpacing(3);
     m_telemetryTitle = new QLabel(telemetryTab);
     m_telemetryTitle->setObjectName(QStringLiteral("sectionTitle"));
     m_telemetrySubtitle = new QLabel(telemetryTab);
     m_telemetrySubtitle->setProperty("role", QStringLiteral("muted"));
+    m_telemetrySubtitle->setWordWrap(true);
     telemetryTitles->addWidget(m_telemetryTitle);
     telemetryTitles->addWidget(m_telemetrySubtitle);
-    telemetryHeader->addLayout(telemetryTitles);
-    telemetryHeader->addStretch();
+    telemetryHeader->addLayout(telemetryTitles, 1);
 
     m_reportCount = new QLabel(telemetryTab);
     m_reportCount->setProperty("role", QStringLiteral("counter"));
@@ -142,10 +146,11 @@ void DebugWindow::buildUi(HidMonitor *monitor)
     m_exportButton = new QPushButton(telemetryTab);
     m_exportButton->setProperty("role", QStringLiteral("quiet"));
 
-    telemetryHeader->addWidget(m_reportCount);
+    telemetryHeader->addWidget(m_reportCount, 0, Qt::AlignTop);
     telemetryLayout->addLayout(telemetryHeader);
 
     auto *telemetryActions = new QHBoxLayout;
+    telemetryActions->setSpacing(10);
     telemetryActions->addWidget(m_snapshotButton);
     telemetryActions->addWidget(m_reloadButton);
     telemetryActions->addStretch();
@@ -174,6 +179,7 @@ void DebugWindow::buildUi(HidMonitor *monitor)
     m_reportTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_reportTable->setSelectionMode(QAbstractItemView::SingleSelection);
     m_reportTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_reportTable->setWordWrap(false);
     m_reportTable->setShowGrid(false);
     m_reportTable->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     telemetryLayout->addWidget(m_reportTable, 1);
@@ -321,10 +327,10 @@ void DebugWindow::recordReport(const HidReport &report)
         1,
         new QTableWidgetItem(reportSourceName(report.source)));
     m_reportTable->setItem(row, 2, new QTableWidgetItem(description));
-    m_reportTable->setItem(
-        row,
-        3,
-        new QTableWidgetItem(spacedHex(report.data)));
+    const QString hexPayload = spacedHex(report.data);
+    auto *hexItem = new QTableWidgetItem(hexPayload);
+    hexItem->setToolTip(hexPayload);
+    m_reportTable->setItem(row, 3, hexItem);
     m_reportTable->scrollToBottom();
 
     QJsonObject json;

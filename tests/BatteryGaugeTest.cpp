@@ -72,7 +72,7 @@ void BatteryGaugeTest::keepsTelemetryOptional()
 void BatteryGaugeTest::rendersUnknownState()
 {
     BatteryGauge gauge;
-    gauge.resize(250, 250);
+    gauge.resize(480, 90);
     gauge.setDeviceConnected(true);
 
     QImage image(gauge.size(), QImage::Format_ARGB32_Premultiplied);
@@ -95,7 +95,7 @@ void BatteryGaugeTest::rendersUnknownState()
 void BatteryGaugeTest::rendersChargingState()
 {
     BatteryGauge gauge;
-    gauge.resize(250, 250);
+    gauge.resize(480, 90);
     gauge.setDeviceConnected(true);
     gauge.setCharging(true);
 
@@ -151,16 +151,17 @@ void BatteryGaugeTest::usesBatteryLevelColors()
 void BatteryGaugeTest::scalesPreferredSize()
 {
     BatteryGauge gauge;
-    QCOMPARE(gauge.minimumSizeHint(), QSize(120, 120));
+    QCOMPARE(gauge.minimumSizeHint(), QSize(260, 74));
 
-    gauge.setPreferredSize(280);
-    QCOMPARE(gauge.sizeHint(), QSize(280, 280));
+    const int baseHeight = gauge.sizeHint().height();
+    gauge.setTextScale(1.5);
+    QVERIFY(gauge.sizeHint().height() > baseHeight);
 
-    gauge.setPreferredSize(40);
-    QCOMPARE(gauge.sizeHint(), QSize(120, 120));
+    gauge.setTextScale(0.5);
+    QCOMPARE(gauge.sizeHint().height(), baseHeight);
 
-    gauge.setPreferredSize(900);
-    QCOMPARE(gauge.sizeHint(), QSize(400, 400));
+    gauge.setTextScale(3.0);
+    QCOMPARE(gauge.sizeHint().height(), qRound(86 * 2.0));
 }
 
 void BatteryGaugeTest::animatesPercentageChangesSmoothly()

@@ -40,7 +40,9 @@ struct ColorTokens {
     QColor statusMuted;
     QColor focusRing;
     QColor trackBg;
+    QColor gaugeMidColor;
     QColor beamKnobCore;
+    QColor beamKnobDangerCore;
     QColor tableAltBg;
     QColor selectionBg;
     QColor selectionText;

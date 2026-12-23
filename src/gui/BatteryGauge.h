@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DesignTokens.h"
+
 #include <QColor>
 #include <QWidget>
 #include <optional>
@@ -18,9 +20,11 @@ class BatteryGauge final : public QWidget {
     void setValue(std::optional<int> value);
     void setCharging(bool charging);
     void setDeviceConnected(bool connected);
-    void setPreferredSize(int edge);
+    void setTheme(ResolvedTheme theme);
+    void setTextScale(qreal scale);
 
-    [[nodiscard]] static QColor colorForValue(qreal value);
+    [[nodiscard]] static QColor colorForValue(
+        qreal value, ResolvedTheme theme = ResolvedTheme::Dark);
     [[nodiscard]] std::optional<int> value() const
     {
         return m_value;
@@ -42,9 +46,11 @@ class BatteryGauge final : public QWidget {
     }
     void setDisplayedValue(qreal value);
     void updateAccessibleName();
+    [[nodiscard]] QColor beamColor(const ColorTokens &tokens) const;
 
     std::optional<int> m_value;
-    int m_preferredSize = 250;
+    ResolvedTheme m_theme = ResolvedTheme::Dark;
+    qreal m_textScale = 1.0;
     qreal m_displayedValue = 0.0;
     bool m_charging = false;
     bool m_deviceConnected = false;

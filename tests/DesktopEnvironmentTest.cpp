@@ -126,31 +126,22 @@ class DesktopEnvironmentTest final : public QObject {
 
     void rendersDesignVariants_data()
     {
-        QTest::addColumn<QString>("design");
-        QTest::addColumn<int>("maximumWidth");
-        QTest::addColumn<QSize>("minimumWindowSize");
-        QTest::addColumn<int>("maximumGaugeSize");
-        QTest::newRow("balanced")
-            << QStringLiteral("balanced") << 1280 << QSize(840, 620) << 240;
-        QTest::newRow("compact")
-            << QStringLiteral("compact") << 1060 << QSize(760, 540) << 210;
-        QTest::newRow("showcase")
-            << QStringLiteral("showcase") << 1440 << QSize(920, 680) << 280;
+        QTest::addColumn<QString>("theme");
+        QTest::newRow("system") << QStringLiteral("system");
+        QTest::newRow("dark") << QStringLiteral("dark");
+        QTest::newRow("light") << QStringLiteral("light");
     }
 
     void rendersDesignVariants()
     {
-        QFETCH(QString, design);
-        QFETCH(int, maximumWidth);
-        QFETCH(QSize, minimumWindowSize);
-        QFETCH(int, maximumGaugeSize);
+        QFETCH(QString, theme);
 
         QSettings settings;
-        const QVariant previous = settings.value(QStringLiteral("ui/design"));
-        settings.setValue(QStringLiteral("ui/design"), design);
+        const QVariant previous = settings.value(QStringLiteral("ui/theme"));
+        settings.setValue(QStringLiteral("ui/theme"), theme);
 
         strikepro::MainWindow window;
-        QCOMPARE(window.minimumSize(), minimumWindowSize);
+        QCOMPARE(window.minimumSize(), QSize(820, 580));
         window.resize(window.minimumSize());
         QWidget *content =
             window.findChild<QWidget *>(QStringLiteral("content"));
@@ -158,27 +149,26 @@ class DesktopEnvironmentTest final : public QObject {
             window.findChild<QWidget *>(QStringLiteral("batterySection"));
         QWidget *batteryGauge =
             window.findChild<QWidget *>(QStringLiteral("batteryGauge"));
-        QMenu *designMenu =
-            window.findChild<QMenu *>(QStringLiteral("designMenu"));
+        QMenu *themeMenu =
+            window.findChild<QMenu *>(QStringLiteral("themeMenu"));
         QVERIFY(content != nullptr);
         QVERIFY(batterySection != nullptr);
         QVERIFY(batteryGauge != nullptr);
-        QVERIFY(designMenu != nullptr);
-        batterySection->show();
-        batteryGauge->show();
+        QVERIFY(themeMenu != nullptr);
+        connectReceiver(window);
+        sendLevel(window, 72);
         const QPixmap capture = renderWindow(window);
-        QVERIFY(!designMenu->menuAction()->isVisible());
-        QCOMPARE(content->maximumWidth(), maximumWidth);
+        QVERIFY(themeMenu->menuAction()->isVisible());
+        QCOMPARE(content->maximumWidth(), 1040);
         QVERIFY(batterySection->rect().contains(batteryGauge->geometry()));
-        QVERIFY(batteryGauge->width() <= maximumGaugeSize);
-        QVERIFY(batteryGauge->height() <= maximumGaugeSize);
-        QVERIFY(std::min(batteryGauge->width(), batteryGauge->height()) >= 120);
+        QVERIFY(batteryGauge->width() >= 260);
+        QVERIFY(batteryGauge->height() >= 74);
         QVERIFY(!capture.isNull());
 
         if (previous.isValid()) {
-            settings.setValue(QStringLiteral("ui/design"), previous);
+            settings.setValue(QStringLiteral("ui/theme"), previous);
         } else {
-            settings.remove(QStringLiteral("ui/design"));
+            settings.remove(QStringLiteral("ui/theme"));
         }
     }
 
@@ -275,12 +265,32 @@ class DesktopEnvironmentTest final : public QObject {
     void showsKeyboardFocus()
     {
         strikepro::MainWindow window;
-        connectReceiver(window);
+        QList<strikepro::HidInterface> interfaces;
+        for (int index = 1; index <= 2; ++index) {
+            strikepro::HidInterface interface;
+            interface.devNode =
+                QStringLiteral("/dev/hidraw-focus-test-%1").arg(index);
+            interface.uniqueId = QStringLiteral("focus-test-%1").arg(index);
+            interface.sysfsPath =
+                QStringLiteral("/sys/devices/focus-%1/focus-%1:1.1").arg(index);
+            interface.vendorId = strikepro::kMsiVendorId;
+            interface.productId = strikepro::kStrikeProWirelessProductId;
+            interface.interfaceNumber = 1;
+            interface.readable = true;
+            interface.writable = true;
+            interfaces.push_back(interface);
+        }
+        QVERIFY(QMetaObject::invokeMethod(
+            &window,
+            "updateInterfaces",
+            Qt::DirectConnection,
+            Q_ARG(QList<strikepro::HidInterface>, interfaces)));
         window.show();
         QApplication::setActiveWindow(&window);
         auto *list =
             window.findChild<QListWidget *>(QStringLiteral("deviceList"));
         QVERIFY(list != nullptr);
+        QVERIFY(list->isVisible());
         window.setFocus();
         QTRY_VERIFY(!list->hasFocus());
         const QImage unfocused = list->grab().toImage();

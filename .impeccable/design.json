@@ -39,6 +39,18 @@
         "displayName": "Critical Coral",
         "canonical": "#ff7e75",
         "tonalRamp": ["#3d1412", "#69211d", "#992f29", "#c9433b", "#eb5e56", "#ff7e75", "#ffa69f", "#ffd6d3"]
+      },
+      "dark-status-charging": {
+        "role": "semantic",
+        "displayName": "Charging Sky",
+        "canonical": "#6cc4ff",
+        "tonalRamp": ["#0f2c42", "#164466", "#1e5e8f", "#2f7bb8", "#489ce0", "#6cc4ff", "#9cd8ff", "#d4eeff"]
+      },
+      "dark-status-warn": {
+        "role": "semantic",
+        "displayName": "Caution Amber",
+        "canonical": "#f09448",
+        "tonalRamp": ["#3d200a", "#663612", "#8f4c1a", "#b86424", "#d97c34", "#f09448", "#f7b67e", "#fce0c5"]
       }
     },
     "typographyMeta": {
@@ -76,7 +88,7 @@
       "refersTo": "button-quiet-dark",
       "description": "Secondary action button used in the Debug dialog.",
       "html": "<button class=\"ds-btn-quiet\">Reload profile</button>",
-      "css": ".ds-btn-quiet{background:#121216;color:#f5f2eb;border:1px solid #23232a;border-radius:8px;padding:7px 14px;font:600 13px Inter,sans-serif;cursor:pointer}.ds-btn-quiet:hover{background:#1e1e24;border-color:#353540}.ds-btn-quiet:focus-visible{outline:2px solid #7cc7ff;outline-offset:1px}"
+      "css": ".ds-btn-quiet{background:#1a1a20;color:#f5f2eb;border:1px solid #353540;border-radius:8px;padding:7px 14px;font:600 13px Inter,sans-serif;cursor:pointer}.ds-btn-quiet:hover{background:#1e1e24;border-color:#353540}.ds-btn-quiet:focus-visible{outline:2px solid #7cc7ff;outline-offset:1px}"
     },
     {
       "name": "Quiet Button (Light)",
@@ -84,15 +96,15 @@
       "refersTo": "button-quiet-light",
       "description": "Secondary action button in warm porcelain light mode.",
       "html": "<button class=\"ds-btn-quiet-light\">Reload profile</button>",
-      "css": ".ds-btn-quiet-light{background:#efebe0;color:#1e1d1a;border:1px solid #dcd5c5;border-radius:8px;padding:7px 14px;font:600 13px Inter,sans-serif;cursor:pointer}.ds-btn-quiet-light:hover{background:#ebe5d7;border-color:#c5bca8}.ds-btn-quiet-light:focus-visible{outline:2px solid #1a64b8;outline-offset:1px}"
+      "css": ".ds-btn-quiet-light{background:#ffffff;color:#1e1d1a;border:1px solid #c5bca8;border-radius:8px;padding:7px 14px;font:600 13px Inter,sans-serif;cursor:pointer}.ds-btn-quiet-light:hover{background:#ebe5d7;border-color:#c5bca8}.ds-btn-quiet-light:focus-visible{outline:2px solid #1a64b8;outline-offset:1px}"
     },
     {
       "name": "Device Rail Item",
       "kind": "nav",
       "refersTo": "device-item-selected-dark",
-      "description": "Selectable keyboard entry shown in the left rail when multiple devices are connected.",
-      "html": "<div class=\"ds-rail-item\" tabindex=\"0\"><strong>MSI Strike Pro</strong><span>74% · 2.4 GHz</span></div>",
-      "css": ".ds-rail-item{background:#232227;color:#f5f2eb;border:1px solid #23232a;border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;font-family:Inter,sans-serif;width:210px}.ds-rail-item strong{font-size:13px;font-weight:600}.ds-rail-item span{font-size:12px;color:#b5b0a6}.ds-rail-item:focus-visible{outline:2px solid #7cc7ff}"
+      "description": "Selectable keyboard entry with 6px status dot and two-tier typography rendered by DeviceListDelegate when multiple devices are connected.",
+      "html": "<div class=\"ds-rail-item\" tabindex=\"0\"><i class=\"ds-rail-dot\"></i><div><strong>MSI Strike Pro</strong><span>74% · 2.4 GHz</span></div></div>",
+      "css": ".ds-rail-item{background:#232227;color:#f5f2eb;border:1px solid #23232a;border-radius:8px;padding:10px 12px;display:flex;align-items:flex-start;gap:9px;font-family:Inter,sans-serif;width:220px}.ds-rail-dot{width:6px;height:6px;border-radius:50%;background:#5cd996;margin-top:5px;flex-shrink:0}.ds-rail-item strong{display:block;font-size:13px;font-weight:600}.ds-rail-item span{display:block;font-size:12px;color:#b5b0a6;margin-top:2px}.ds-rail-item:focus-visible{outline:2px solid #7cc7ff}"
     },
     {
       "name": "Status Capsule",
