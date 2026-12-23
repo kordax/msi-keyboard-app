@@ -3,6 +3,7 @@
   "battery": {
     "source": "input",
     "interface": 1,
+    "notification_interface": 4,
     "report_id": 13,
     "match_prefix_hex": "0db0010000000502",
     "percentage_offset": 8,

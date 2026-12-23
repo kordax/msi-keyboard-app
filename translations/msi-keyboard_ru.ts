@@ -482,9 +482,16 @@
 <context>
     <name>strikepro::BatteryGauge</name>
     <message>
-        <location filename="../src/gui/BatteryGauge.cpp" line="174"/>
-        <source>BATTERY</source>
-        <translation>БАТАРЕЯ</translation>
+        <source>CHARGE</source>
+        <translation>ЗАРЯД</translation>
+    </message>
+    <message>
+        <source>Battery level: %1%</source>
+        <translation>Уровень заряда: %1%</translation>
+    </message>
+    <message>
+        <source>Battery level unknown</source>
+        <translation>Уровень заряда неизвестен</translation>
     </message>
 </context>
 <context>
@@ -781,6 +788,22 @@
         <source>%1 if%2 0x%3: %4</source>
         <translation>%1 if%2 0x%3: %4</translation>
     </message>
+    <message>
+        <source>Battery query skipped: the previous one was just sent</source>
+        <translation>Запрос батареи пропущен: предыдущий только что отправлен</translation>
+    </message>
+    <message>
+        <source>the device node now belongs to another device</source>
+        <translation>узел теперь принадлежит другому устройству</translation>
+    </message>
+    <message>
+        <source>the device closed the connection</source>
+        <translation>устройство закрыло соединение</translation>
+    </message>
+    <message>
+        <source>Snapshot deferred while USB topology settles</source>
+        <translation>Снимок отложен до стабилизации топологии USB</translation>
+    </message>
 </context>
 <context>
     <name>strikepro::MainWindow</name>
@@ -951,11 +974,6 @@
         <translation>Ожидание данных аккумулятора.</translation>
     </message>
     <message>
-        <location filename="../src/gui/MainWindow.cpp" line="676"/>
-        <source>The device is present, but Linux denied HID access.</source>
-        <translation>Устройство найдено, но Linux запретил доступ к HID.</translation>
-    </message>
-    <message>
         <location filename="../src/gui/MainWindow.cpp" line="681"/>
         <source>Permission problem</source>
         <translation>Проблема с правами доступа</translation>
@@ -986,23 +1004,8 @@
         <translation>%1 ответила через %2</translation>
     </message>
     <message>
-        <location filename="../src/gui/MainWindow.cpp" line="821"/>
-        <source>The keyboard is charging.</source>
-        <translation>Клавиатура заряжается.</translation>
-    </message>
-    <message>
         <source>Battery unavailable over USB</source>
         <translation>Заряд недоступен через USB</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/MainWindow.cpp" line="822"/>
-        <source>The keyboard is running on battery.</source>
-        <translation>Клавиатура работает от аккумулятора.</translation>
-    </message>
-    <message>
-        <location filename="../src/gui/MainWindow.cpp" line="824"/>
-        <source>Battery status received over USB HID.</source>
-        <translation>Заряд получен через USB HID.</translation>
     </message>
     <message>
         <location filename="../src/gui/MainWindow.cpp" line="827"/>
@@ -1037,10 +1040,6 @@
     <message>
         <source>2.4 GHz</source>
         <translation>2,4 ГГц</translation>
-    </message>
-    <message>
-        <source>USB + 2.4 GHz</source>
-        <translation>USB + 2,4 ГГц</translation>
     </message>
     <message>
         <source>HID</source>
@@ -1094,6 +1093,38 @@
         <source>Connection, transport, and battery at a glance</source>
         <translation>Подключение, транспорт и батарея — всё на одном экране</translation>
     </message>
+    <message>
+        <source>Fully charged</source>
+        <translation>Полностью заряжена</translation>
+    </message>
+    <message>
+        <source>Charging</source>
+        <translation>Заряжается</translation>
+    </message>
+    <message>
+        <source>Low battery</source>
+        <translation>Низкий заряд</translation>
+    </message>
+    <message>
+        <source>On battery</source>
+        <translation>Работает от аккумулятора</translation>
+    </message>
+    <message>
+        <source>Connect the cable to charge the keyboard.</source>
+        <translation>Подключите кабель, чтобы зарядить клавиатуру.</translation>
+    </message>
+    <message>
+        <source>Connected by cable.</source>
+        <translation>Подключена кабелем.</translation>
+    </message>
+    <message>
+        <source>Linux denied access to the keyboard. Reinstall the application package, then reconnect the keyboard or its receiver.</source>
+        <translation>Linux запретил доступ к клавиатуре. Переустановите пакет приложения и переподключите клавиатуру или приёмник.</translation>
+    </message>
+    <message>
+        <source>The keyboard may be asleep or switched off. Press any key to wake it.</source>
+        <translation>Клавиатура могла уснуть или выключена. Нажмите любую клавишу, чтобы разбудить её.</translation>
+    </message>
 </context>
 <context>
     <name>strikepro::TrayIndicator</name>
@@ -1140,6 +1171,22 @@
     <message>
         <source>Battery: %1%</source>
         <translation>Заряд: %1%</translation>
+    </message>
+    <message>
+        <source>Connected by cable</source>
+        <translation>Подключена кабелем</translation>
+    </message>
+    <message>
+        <source>Not responding. It may be asleep or switched off.</source>
+        <translation>Не отвечает. Возможно, спит или выключена.</translation>
+    </message>
+    <message>
+        <source>Low battery: %1%</source>
+        <translation>Низкий заряд: %1%</translation>
+    </message>
+    <message>
+        <source>Connect the cable to charge %1.</source>
+        <translation>Подключите кабель, чтобы зарядить %1.</translation>
     </message>
 </context>
 </TS>

@@ -12,6 +12,7 @@
 #include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QIcon>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
@@ -142,11 +143,15 @@ void DebugWindow::buildUi(HidMonitor *monitor)
     m_exportButton->setProperty("role", QStringLiteral("quiet"));
 
     telemetryHeader->addWidget(m_reportCount);
-    telemetryHeader->addWidget(m_snapshotButton);
-    telemetryHeader->addWidget(m_reloadButton);
-    telemetryHeader->addWidget(m_clearTelemetryButton);
-    telemetryHeader->addWidget(m_exportButton);
     telemetryLayout->addLayout(telemetryHeader);
+
+    auto *telemetryActions = new QHBoxLayout;
+    telemetryActions->addWidget(m_snapshotButton);
+    telemetryActions->addWidget(m_reloadButton);
+    telemetryActions->addStretch();
+    telemetryActions->addWidget(m_clearTelemetryButton);
+    telemetryActions->addWidget(m_exportButton);
+    telemetryLayout->addLayout(telemetryActions);
 
     m_reportTable = new QTableWidget(0, 4, telemetryTab);
     m_reportTable->setObjectName(QStringLiteral("reportTable"));
@@ -162,6 +167,8 @@ void DebugWindow::buildUi(HidMonitor *monitor)
     m_reportTable->horizontalHeader()->setSectionResizeMode(
         3,
         QHeaderView::Stretch);
+    m_reportTable->horizontalHeader()->setDefaultAlignment(
+        Qt::AlignLeft | Qt::AlignVCenter);
     m_reportTable->verticalHeader()->hide();
     m_reportTable->setAlternatingRowColors(true);
     m_reportTable->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -175,6 +182,11 @@ void DebugWindow::buildUi(HidMonitor *monitor)
     root->addWidget(m_tabs, 1);
 
     m_buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    if (auto *closeButton = m_buttons->button(QDialogButtonBox::Close);
+        closeButton != nullptr) {
+        closeButton->setIcon(QIcon());
+        closeButton->setProperty("role", QStringLiteral("quiet"));
+    }
     root->addWidget(m_buttons);
 
     connect(m_buttons, &QDialogButtonBox::rejected, this, &QDialog::hide);
@@ -223,6 +235,8 @@ void DebugWindow::retranslateUi()
     m_clearLogsButton->setText(tr("Clear"));
     m_tabs->setTabText(static_cast<int>(Tab::Logs), tr("Logs"));
     m_telemetryTitle->setText(tr("HID telemetry"));
+    m_logView->setAccessibleName(m_logsTitle->text());
+    m_reportTable->setAccessibleName(m_telemetryTitle->text());
     m_telemetrySubtitle->setText(tr("Raw reports and protocol research tools"));
     m_snapshotButton->setText(tr("Take snapshot"));
     m_reloadButton->setText(tr("Reload profile"));

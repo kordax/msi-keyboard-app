@@ -23,14 +23,15 @@ QString interfaceSignature(const QList<HidInterface> &interfaces)
 {
     QStringList parts;
     for (const HidInterface &interface : interfaces) {
-        parts.push_back(QStringLiteral("%1:%2:%3:%4:%5:%6:%7")
+        parts.push_back(QStringLiteral("%1:%2:%3:%4:%5:%6:%7:%8")
                             .arg(interface.devNode)
                             .arg(interface.uniqueId)
                             .arg(interface.vendorId)
                             .arg(interface.productId)
                             .arg(interface.interfaceNumber)
                             .arg(interface.readable)
-                            .arg(interface.writable));
+                            .arg(interface.writable)
+                            .arg(interface.sysfsPath));
     }
     return parts.join('|');
 }
@@ -104,6 +105,29 @@ bool HidMonitor::canRequestBattery(const QString &devNode) const
                   == BatteryQueryBlockReason::None;
 }
 
+int HidMonitor::openInterface(
+    const HidInterface &interface, const int flags, QString *error)
+{
+    const QByteArray nativePath = interface.devNode.toLocal8Bit();
+    const int fd =
+        ::open(nativePath.constData(), flags | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) {
+        *error = QString::fromLocal8Bit(std::strerror(errno));
+        return -1;
+    }
+
+    hidraw_devinfo info{};
+    if (::ioctl(fd, HIDIOCGRAWINFO, &info) < 0
+        || static_cast<quint16>(info.vendor) != interface.vendorId
+        || static_cast<quint16>(info.product) != interface.productId
+        || !HidDeviceScanner::openNodeMatches(fd, interface)) {
+        ::close(fd);
+        *error = tr("the device node now belongs to another device");
+        return -1;
+    }
+    return fd;
+}
+
 BatteryQueryBlockReason
 HidMonitor::batteryQueryBlockReason(const HidInterface &interface) const
 {
@@ -130,6 +154,8 @@ HidMonitor::batteryQueryBlockMessage(const BatteryQueryBlockReason reason) const
     switch (reason) {
     case BatteryQueryBlockReason::None:
         return {};
+    case BatteryQueryBlockReason::RateLimited:
+        return tr("Battery query skipped: the previous one was just sent");
     case BatteryQueryBlockReason::TopologySettling:
         return tr("Battery query deferred while USB topology settles");
     case BatteryQueryBlockReason::TransportDisabled:
@@ -202,15 +228,11 @@ bool HidMonitor::requestBattery(const QString &devNode, QString *error)
                 continue;
             }
 
-            const QByteArray nativePath = found->devNode.toLocal8Bit();
-            const int fd =
-                ::open(nativePath.constData(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+            QString openError;
+            const int fd = openInterface(*found, O_RDWR, &openError);
             if (fd < 0) {
-                lastError =
-                    tr("No write access to %1: %2")
-                        .arg(
-                            found->devNode,
-                            QString::fromLocal8Bit(std::strerror(errno)));
+                lastError = tr("No write access to %1: %2")
+                                .arg(found->devNode, openError);
                 continue;
             }
 
@@ -241,6 +263,7 @@ bool HidMonitor::requestBattery(const QString &devNode, QString *error)
     }
 
     if (querySent) {
+        m_batteryQueryGuard.observeQuery();
         return true;
     }
     if (error != nullptr) {
@@ -271,6 +294,9 @@ void HidMonitor::refresh()
     m_hasRefreshed = true;
     m_interfaces = current;
     if (!changed) {
+        if (m_readersStale) {
+            rebuildReaders();
+        }
         return;
     }
 
@@ -361,6 +387,7 @@ void HidMonitor::readUevents()
 void HidMonitor::rebuildReaders()
 {
     closeReaders();
+    m_readersStale = false;
 
     for (const HidInterface &interface : m_interfaces) {
         // Interface 1 is the bidirectional vendor channel. Interface 4 publishes
@@ -371,15 +398,11 @@ void HidMonitor::rebuildReaders()
             continue;
         }
 
-        const QByteArray nativePath = interface.devNode.toLocal8Bit();
-        const int fd =
-            ::open(nativePath.constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        QString openError;
+        const int fd = openInterface(interface, O_RDONLY, &openError);
         if (fd < 0) {
-            emit diagnosticMessage(
-                tr("Could not open %1: %2")
-                    .arg(
-                        interface.devNode,
-                        QString::fromLocal8Bit(std::strerror(errno))));
+            emit diagnosticMessage(tr("Could not open %1: %2")
+                                       .arg(interface.devNode, openError));
             continue;
         }
 
@@ -431,19 +454,42 @@ void HidMonitor::readAvailable(const QString &devNode)
             });
             continue;
         }
-        if (count < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
-            emit diagnosticMessage(
-                tr("Read error on %1: %2")
-                    .arg(
-                        devNode,
-                        QString::fromLocal8Bit(std::strerror(errno))));
+        if (count < 0
+            && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+            break;
         }
+
+        // A dead descriptor stays readable forever and would spin the event
+        // loop. Stop watching it; the next refresh opens a new one.
+        const QString reason =
+            count < 0 ? QString::fromLocal8Bit(std::strerror(errno))
+                      : tr("the device closed the connection");
+        if (QSocketNotifier *notifier = m_notifiers.value(devNode)) {
+            notifier->setEnabled(false);
+        }
+        m_readersStale = true;
+        emit diagnosticMessage(
+            tr("Read error on %1: %2").arg(devNode, reason));
         break;
     }
 }
 
 void HidMonitor::takeReadOnlySnapshot()
 {
+    if (const auto settleTime = batteryQuerySettleTime();
+        settleTime > std::chrono::milliseconds::zero()) {
+        if (!m_snapshotDeferred) {
+            m_snapshotDeferred = true;
+            emit diagnosticMessage(
+                tr("Snapshot deferred while USB topology settles"));
+            QTimer::singleShot(settleTime, this, [this] {
+                m_snapshotDeferred = false;
+                takeReadOnlySnapshot();
+            });
+        }
+        return;
+    }
+
     struct Query {
         int interfaceNumber;
         ReportSource source;
@@ -470,13 +516,10 @@ void HidMonitor::takeReadOnlySnapshot()
             continue;
         }
 
-        const QByteArray nativePath = interface->devNode.toLocal8Bit();
-        int fd =
-            ::open(nativePath.constData(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+        QString openError;
+        int fd = openInterface(*interface, O_RDWR, &openError);
         if (fd < 0) {
-            fd = ::open(
-                nativePath.constData(),
-                O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+            fd = openInterface(*interface, O_RDONLY, &openError);
         }
         if (fd < 0) {
             emit diagnosticMessage(

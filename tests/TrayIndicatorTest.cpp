@@ -117,6 +117,34 @@ class TrayIndicatorTest final : public QObject {
         QVERIFY(lightningPixels > 40);
     }
 
+    void cableConnectionPresentation()
+    {
+        const TrayIndicator::State state{
+            .deviceName = QStringLiteral("MSI Strike Pro"),
+            .connectionState = TrayIndicator::ConnectionState::Connected,
+            .batteryPercent = std::nullopt,
+            .charging = true,
+        };
+        QCOMPARE(
+            TrayIndicator::toolTipForState(state),
+            QStringLiteral("MSI Strike Pro\nConnected by cable"));
+    }
+
+    void sleepingKeyboardIsNotAnError()
+    {
+        const TrayIndicator::State state{
+            .deviceName = QStringLiteral("MSI Strike Pro"),
+            .connectionState = TrayIndicator::ConnectionState::Asleep,
+            .batteryPercent = std::nullopt,
+            .charging = std::nullopt,
+        };
+        QCOMPARE(TrayIndicator::iconTextForState(state), QStringLiteral("—"));
+        QCOMPARE(
+            TrayIndicator::toolTipForState(state),
+            QStringLiteral("MSI Strike Pro\nNot responding. It may be asleep "
+                           "or switched off."));
+    }
+
     void unavailablePresentation()
     {
         const TrayIndicator::State state;

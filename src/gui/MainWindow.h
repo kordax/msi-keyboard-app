@@ -38,6 +38,7 @@ class MainWindow final : public QMainWindow {
         LanguageManager *languageManager = nullptr, QWidget *parent = nullptr);
 
   protected:
+    bool event(QEvent *event) override;
     void changeEvent(QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
 
@@ -73,6 +74,8 @@ class MainWindow final : public QMainWindow {
         ConnectionState connectionState = ConnectionState::Probing;
         quint16 activeProductId = 0;
         quint16 failedProductId = 0;
+        int consecutiveFailures = 0;
+        bool lowBatteryNotified = false;
         std::optional<BatteryReading> battery;
     };
 
@@ -93,6 +96,12 @@ class MainWindow final : public QMainWindow {
     void setKeepInTray(bool enabled, bool persist);
     void setDesign(UiDesign design, bool persist);
     void applyDesign();
+    void applyTextScale();
+    void updateBatteryPollInterval();
+    [[nodiscard]] bool
+    isBatteryUnavailableOverUsb(const DeviceRuntime &runtime) const;
+    [[nodiscard]] bool isReceiverSilent(const DeviceRuntime &runtime) const;
+    [[nodiscard]] QString receiverName() const;
     [[nodiscard]] QString profilePath() const;
     [[nodiscard]] const ProtocolProfile *
     profileForDevice(const SupportedDevice &device) const;
@@ -119,6 +128,8 @@ class MainWindow final : public QMainWindow {
     bool m_batteryRequestPending = false;
     bool m_keepInTray = false;
     UiDesign m_design = UiDesign::Balanced;
+    QString m_styleTemplate;
+    qreal m_textScale = 1.0;
 
     QMenu *m_settingsMenu = nullptr;
     QMenu *m_languageMenu = nullptr;

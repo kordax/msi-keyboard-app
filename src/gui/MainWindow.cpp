@@ -4,6 +4,7 @@
 #include "DebugWindow.h"
 #include "TrayIndicator.h"
 #include "device/AppPaths.h"
+#include "device/BatteryPollPolicy.h"
 #include "i18n/LanguageManager.h"
 
 #include <QAction>
@@ -12,6 +13,8 @@
 #include <QCloseEvent>
 #include <QCursor>
 #include <QEvent>
+#include <QFontInfo>
+#include <QFontMetrics>
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
@@ -21,6 +24,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QPixmap>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSizePolicy>
@@ -34,8 +38,35 @@
 namespace strikepro {
 namespace {
 
-constexpr int kBatteryPollIntervalMs = 2'000;
 constexpr int kBatteryResponseTimeoutMs = 900;
+constexpr int kLowBatteryPercent = 15;
+constexpr int kLowBatteryRearmPercent = 20;
+constexpr qreal kReferenceFontPixels = 13.0;
+
+bool isLowBattery(const BatteryReading &reading)
+{
+    return !reading.charging.value_or(false)
+           && reading.percent <= kLowBatteryPercent;
+}
+
+// Scales the design's text sizes with the desktop font size, so that larger
+// system text also enlarges the application.
+QString scaledStyleSheet(const QString &styleSheet, const qreal scale)
+{
+    static const QRegularExpression fontSize(
+        QStringLiteral(R"(font-size: (\d+)px)"));
+    QString result;
+    qsizetype position = 0;
+    QRegularExpressionMatchIterator matches = fontSize.globalMatch(styleSheet);
+    while (matches.hasNext()) {
+        const QRegularExpressionMatch match = matches.next();
+        result += styleSheet.mid(position, match.capturedStart() - position);
+        result += QStringLiteral("font-size: %1px")
+                      .arg(qRound(match.captured(1).toInt() * scale));
+        position = match.capturedEnd();
+    }
+    return result + styleSheet.mid(position);
+}
 
 void refreshStyle(QWidget *widget)
 {
@@ -154,7 +185,7 @@ MainWindow::MainWindow(LanguageManager *languageManager, QWidget *parent)
         this,
         &MainWindow::reloadProtocolProfile);
 
-    m_batteryPollTimer.setInterval(kBatteryPollIntervalMs);
+    updateBatteryPollInterval();
     m_batteryPollTimer.setTimerType(Qt::CoarseTimer);
     connect(
         &m_batteryPollTimer,
@@ -314,6 +345,7 @@ void MainWindow::buildUi()
     m_deviceList->setMouseTracking(true);
     m_deviceList->setSpacing(3);
     m_deviceList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_deviceListCaption->setBuddy(m_deviceList);
     deviceListLayout->addWidget(m_deviceList, 1);
     connect(
         m_deviceList,
@@ -359,6 +391,7 @@ void MainWindow::buildUi()
     m_batteryValue = new QLabel(batteryCard);
     m_batteryValue->setObjectName(QStringLiteral("batteryHeadline"));
     m_batteryValue->setWordWrap(true);
+    m_batteryValue->setMinimumWidth(190);
     m_batteryState = new QLabel(batteryCard);
     m_batteryState->setObjectName(QStringLiteral("batteryState"));
     m_batteryState->setProperty("role", QStringLiteral("muted"));
@@ -415,7 +448,7 @@ void MainWindow::buildUi()
     outer->addStretch(1);
     setCentralWidget(central);
 
-    setStyleSheet(QStringLiteral(R"(
+    m_styleTemplate = QStringLiteral(R"(
         QMainWindow, QDialog#debugWindow { background: #0b0c0f; }
         QWidget {
             color: #f3f4f6;
@@ -466,6 +499,9 @@ void MainWindow::buildUi()
             border-left-color: #e34f6a;
             color: #ffffff;
         }
+        QListWidget#deviceList::item:selected:focus {
+            border-color: #7cc7ff;
+        }
         QLabel#emptyDevices { padding: 16px; }
         QWidget#batterySection { border-top: 1px solid #303030; }
         QLabel#title {
@@ -497,6 +533,7 @@ void MainWindow::buildUi()
             font-weight: 700;
         }
         QLabel#batteryHeadline[compactHeadline="true"] { font-size: 18px; }
+        QLabel#batteryHeadline[tone="problem"] { color: #ef7777; }
         QLabel#deviceName {
             color: #ffffff;
             font-size: 17px;
@@ -515,9 +552,9 @@ void MainWindow::buildUi()
         }
         QLabel[role="statusDot"] {
             border-radius: 5px;
-            background: #555555;
+            background: #7a808a;
         }
-        QLabel[role="statusDot"][tone="off"] { background: #555555; }
+        QLabel[role="statusDot"][tone="off"] { background: #7a808a; }
         QLabel[role="statusDot"][tone="ok"] {
             background: #55e89b;
             border: 1px solid #9affc7;
@@ -540,6 +577,7 @@ void MainWindow::buildUi()
         QPushButton {
             min-height: 18px;
             padding: 8px 13px;
+            border: 1px solid transparent;
             border-radius: 3px;
             font-weight: 600;
         }
@@ -554,6 +592,10 @@ void MainWindow::buildUi()
             color: #616161;
             border-color: #2b2b2b;
         }
+        QPushButton:focus {
+            border: 2px solid #7cc7ff;
+            padding: 7px 12px;
+        }
         QTabWidget::pane {
             background: #161616;
             border: 1px solid #303030;
@@ -566,6 +608,7 @@ void MainWindow::buildUi()
             padding: 8px 16px;
         }
         QTabBar::tab:selected { background: #303030; color: #ffffff; }
+        QTabBar::tab:selected:focus { border-color: #7cc7ff; }
         QPlainTextEdit#logView,
         QTableWidget#reportTable {
             background: #121212;
@@ -576,6 +619,8 @@ void MainWindow::buildUi()
             selection-background-color: #3a1b25;
             selection-color: #ffffff;
         }
+        QPlainTextEdit#logView:focus,
+        QTableWidget#reportTable:focus { border-color: #7cc7ff; }
         QHeaderView::section {
             background: #202020;
             color: #949494;
@@ -606,8 +651,8 @@ void MainWindow::buildUi()
             border: 1px solid #444444;
             padding: 5px;
         }
-    )"));
-    applyDesign();
+    )");
+    applyTextScale();
     retranslateUi();
 }
 
@@ -617,6 +662,20 @@ void MainWindow::changeEvent(QEvent *event)
     if (event->type() == QEvent::LanguageChange && m_title != nullptr) {
         retranslateUi();
     }
+}
+
+bool MainWindow::event(QEvent *event)
+{
+    const bool handled = QMainWindow::event(event);
+    if (event->type() == QEvent::ApplicationFontChange
+        && !m_styleTemplate.isEmpty()) {
+        // Restyling here would run in the middle of Qt's own font update.
+        QTimer::singleShot(0, this, [this] {
+            applyTextScale();
+            rebuildDeviceList();
+        });
+    }
+    return handled;
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
@@ -715,6 +774,47 @@ void MainWindow::setKeepInTray(const bool enabled, const bool persist)
     QApplication::setQuitOnLastWindowClosed(!enabled);
 }
 
+void MainWindow::applyTextScale()
+{
+    m_textScale = std::clamp(
+        QFontInfo(QApplication::font()).pixelSize() / kReferenceFontPixels,
+        1.0,
+        2.0);
+    setStyleSheet(scaledStyleSheet(m_styleTemplate, m_textScale));
+    if (m_debugWindow != nullptr) {
+        m_debugWindow->setStyleSheet(styleSheet());
+    }
+    applyDesign();
+}
+
+void MainWindow::updateBatteryPollInterval()
+{
+    const DeviceRuntime *runtime = selectedDevice();
+    const std::chrono::milliseconds interval = batteryPollInterval(
+        runtime != nullptr && runtime->battery.has_value(),
+        runtime == nullptr ? 0 : runtime->consecutiveFailures);
+    if (m_batteryPollTimer.intervalAsDuration() != interval) {
+        m_batteryPollTimer.setInterval(interval);
+    }
+}
+
+bool MainWindow::isBatteryUnavailableOverUsb(const DeviceRuntime &runtime) const
+{
+    return runtime.connectionState == ConnectionState::Connected
+           && !runtime.battery.has_value()
+           && runtime.activeProductId == runtime.device.definition.usbProductId
+           && !runtime.device.definition.canQueryBatteryOver(
+               runtime.activeProductId);
+}
+
+bool MainWindow::isReceiverSilent(const DeviceRuntime &runtime) const
+{
+    return runtime.connectionState == ConnectionState::Unresponsive
+           && runtime.failedProductId != 0
+           && runtime.failedProductId
+                  == runtime.device.definition.dongleProductId;
+}
+
 void MainWindow::applyDesign()
 {
     if (m_content == nullptr || m_contentLayout == nullptr
@@ -752,7 +852,11 @@ void MainWindow::applyDesign()
         gaugeSize = 280;
     }
 
-    setMinimumSize(minimumWindowWidth, minimumWindowHeight);
+    sidebarWidth = qRound(sidebarWidth * m_textScale);
+    setMinimumSize(
+        qRound(minimumWindowWidth * m_textScale),
+        qRound(minimumWindowHeight * m_textScale));
+    m_batteryValue->setMinimumWidth(qRound(190 * m_textScale));
     m_content->setMaximumWidth(maximumWidth);
     m_contentLayout->setContentsMargins(
         outerMargin,
@@ -844,6 +948,12 @@ QString MainWindow::deviceName(const SupportedDevice &device) const
     return device.name.isEmpty() ? tr("Supported MSI keyboard") : device.name;
 }
 
+QString MainWindow::receiverName() const
+{
+    // Keeps the number and its unit on one line.
+    return tr("2.4 GHz").replace(QLatin1Char(' '), QChar(QChar::Nbsp));
+}
+
 QString MainWindow::transportName(const SupportedDevice &device) const
 {
     const bool wired = std::ranges::any_of(
@@ -860,7 +970,7 @@ QString MainWindow::transportName(const SupportedDevice &device) const
                    && interface.productId == device.definition.dongleProductId;
         });
     if (wired && wireless) {
-        return tr("USB + 2.4 GHz");
+        return QStringLiteral("%1 + %2").arg(tr("USB"), receiverName());
     }
     return transportName(device, device.productId);
 }
@@ -873,7 +983,7 @@ QString MainWindow::transportName(
     }
     return device.definition.transportForProduct(productId)
                    == DeviceTransport::Dongle
-               ? tr("2.4 GHz")
+               ? receiverName()
                : tr("USB");
 }
 
@@ -885,7 +995,7 @@ QString MainWindow::transportName(const quint16 productId) const
         return tr("HID");
     }
     return definition->transportForProduct(productId) == DeviceTransport::Dongle
-               ? tr("2.4 GHz")
+               ? receiverName()
                : tr("USB");
 }
 
@@ -914,6 +1024,9 @@ void MainWindow::rebuildDeviceList()
 
     const QSignalBlocker blocker(m_deviceList);
     m_deviceList->clear();
+    m_deviceList->ensurePolished();
+    const int itemHeight =
+        QFontMetrics(m_deviceList->font()).lineSpacing() * 2 + 36;
     for (const QString &deviceId : std::as_const(m_deviceOrder)) {
         const auto found = m_devices.constFind(deviceId);
         if (found == m_devices.cend()) {
@@ -921,12 +1034,12 @@ void MainWindow::rebuildDeviceList()
         }
         const DeviceRuntime &runtime = found.value();
         auto *item = new QListWidgetItem(
-            QStringLiteral("%1 · %2").arg(
+            QStringLiteral("%1\n%2").arg(
                 deviceName(runtime.device),
                 deviceListStatus(runtime)),
             m_deviceList);
         item->setData(Qt::UserRole, deviceId);
-        item->setSizeHint(QSize(0, 58));
+        item->setSizeHint(QSize(0, itemHeight));
         if (deviceId == m_selectedDeviceId) {
             m_deviceList->setCurrentItem(item);
         }
@@ -1020,6 +1133,7 @@ void MainWindow::handleBatteryQueryFailure(
     DeviceRuntime &runtime, const quint16 failedProductId)
 {
     runtime.failedProductId = failedProductId;
+    ++runtime.consecutiveFailures;
     clearBattery(runtime);
 
     const quint16 usbProductId = runtime.device.definition.usbProductId;
@@ -1095,6 +1209,8 @@ void MainWindow::refreshTrayIndicator()
         if (runtime->battery.has_value()) {
             state.batteryPercent = runtime->battery->percent;
             state.charging = runtime->battery->charging;
+        } else if (isBatteryUnavailableOverUsb(*runtime)) {
+            state.charging = true;
         }
         switch (runtime->connectionState) {
         case ConnectionState::Absent:
@@ -1107,8 +1223,13 @@ void MainWindow::refreshTrayIndicator()
             state.connectionState = TrayIndicator::ConnectionState::Connected;
             break;
         case ConnectionState::AccessDenied:
-        case ConnectionState::Unresponsive:
             state.connectionState = TrayIndicator::ConnectionState::Problem;
+            break;
+        case ConnectionState::Unresponsive:
+            state.connectionState =
+                isReceiverSilent(*runtime)
+                    ? TrayIndicator::ConnectionState::Asleep
+                    : TrayIndicator::ConnectionState::Problem;
             break;
         }
     }
@@ -1117,6 +1238,7 @@ void MainWindow::refreshTrayIndicator()
 
 void MainWindow::refreshConnectionUi()
 {
+    updateBatteryPollInterval();
     refreshTrayIndicator();
     const DeviceRuntime *runtime = selectedDevice();
     if (runtime == nullptr) {
@@ -1160,10 +1282,7 @@ void MainWindow::refreshConnectionUi()
     const bool connected =
         runtime->connectionState == ConnectionState::Connected;
     const bool batteryUnavailableOverUsb =
-        connected && !runtime->battery.has_value()
-        && runtime->activeProductId == runtime->device.definition.usbProductId
-        && !runtime->device.definition.canQueryBatteryOver(
-            runtime->activeProductId);
+        isBatteryUnavailableOverUsb(*runtime);
     const bool charging = batteryUnavailableOverUsb
                           || (runtime->battery.has_value()
                               && runtime->battery->charging.value_or(false));
@@ -1171,42 +1290,54 @@ void MainWindow::refreshConnectionUi()
     m_batteryGauge->setDeviceConnected(connected);
     m_batteryGauge->setCharging(charging);
     const bool compactHeadline = batteryUnavailableOverUsb;
-    if (m_batteryValue->property("compactHeadline").toBool()
-        != compactHeadline) {
+    const QString headlineTone =
+        runtime->battery.has_value() && isLowBattery(*runtime->battery)
+            ? QStringLiteral("problem")
+            : QString();
+    if (m_batteryValue->property("compactHeadline").toBool() != compactHeadline
+        || m_batteryValue->property("tone").toString() != headlineTone) {
         m_batteryValue->setProperty("compactHeadline", compactHeadline);
+        m_batteryValue->setProperty("tone", headlineTone);
         refreshStyle(m_batteryValue);
     }
     if (supportsBattery) {
         if (runtime->battery.has_value()) {
             const BatteryReading &reading = *runtime->battery;
             m_batteryGauge->setValue(reading.percent);
-            m_batteryValue->setText(QStringLiteral("%1%").arg(reading.percent));
-            if (reading.charging.has_value()) {
-                m_batteryState->setText(
-                    *reading.charging
-                        ? tr("The keyboard is charging.")
-                        : tr("The keyboard is running on battery."));
+            const bool low = isLowBattery(reading);
+            if (reading.charging.value_or(false)) {
+                m_batteryValue->setText(
+                    reading.percent >= 100 ? tr("Fully charged")
+                                           : tr("Charging"));
             } else {
-                m_batteryState->setText(
-                    tr("Battery status received over USB HID."));
+                m_batteryValue->setText(
+                    low ? tr("Low battery") : tr("On battery"));
             }
+            m_batteryState->setText(
+                low ? tr("Connect the cable to charge the keyboard.")
+                    : QString());
         } else {
             m_batteryGauge->setValue(std::nullopt);
             if (batteryUnavailableOverUsb) {
                 m_batteryValue->setText(tr("Battery unavailable over USB"));
-                m_batteryState->setText(tr("The keyboard is charging."));
+                m_batteryState->setText(tr("Connected by cable."));
             } else {
                 switch (runtime->connectionState) {
                 case ConnectionState::AccessDenied:
                     m_batteryValue->setText(tr("HID access required"));
-                    m_batteryState->setText(tr(
-                        "The device is present, but Linux denied HID access."));
+                    m_batteryState->setText(
+                        tr("Linux denied access to the keyboard. Reinstall the "
+                           "application package, then reconnect the keyboard "
+                           "or its receiver."));
                     break;
                 case ConnectionState::Unresponsive:
                     m_batteryValue->setText(tr("No response"));
                     m_batteryState->setText(
-                        tr("The USB transport is present, but "
-                           "the keyboard did not answer."));
+                        isReceiverSilent(*runtime)
+                            ? tr("The keyboard may be asleep or switched off. "
+                                 "Press any key to wake it.")
+                            : tr("The USB transport is present, but "
+                                 "the keyboard did not answer."));
                     break;
                 default:
                     m_batteryValue->setText(tr("Reading battery…"));
@@ -1250,7 +1381,8 @@ void MainWindow::refreshConnectionUi()
         setStatus(
             m_deviceDot,
             m_deviceStatus,
-            QStringLiteral("problem"),
+            isReceiverSilent(*runtime) ? QStringLiteral("off")
+                                       : QStringLiteral("problem"),
             tr("Keyboard not responding"));
         break;
     }
@@ -1398,10 +1530,12 @@ void MainWindow::requestBattery()
             }
             m_batteryRequestPending = false;
             m_pendingBatteryDeviceId.clear();
-            logDebug(tr("The keyboard did not answer the battery query"));
             auto found = m_devices.find(deviceId);
             if (found == m_devices.end()) {
                 return;
+            }
+            if (found->consecutiveFailures == 0) {
+                logDebug(tr("The keyboard did not answer the battery query"));
             }
             handleBatteryQueryFailure(found.value(), productId);
         });
@@ -1457,6 +1591,7 @@ void MainWindow::recordReport(const HidReport &report)
     runtime->connectionState = ConnectionState::Connected;
     runtime->activeProductId = report.productId;
     runtime->failedProductId = 0;
+    runtime->consecutiveFailures = 0;
     setBattery(runtime.value(), *reading);
     rebuildDeviceList();
     if (runtime->device.id == m_selectedDeviceId) {
@@ -1474,6 +1609,18 @@ void MainWindow::setBattery(
     runtime.battery = reading;
     if (!previousValue.has_value() || *previousValue != reading.percent) {
         logDebug(tr("Battery updated: %1%").arg(reading.percent));
+    }
+    if (isLowBattery(reading)) {
+        if (!runtime.lowBatteryNotified && m_trayIndicator != nullptr) {
+            m_trayIndicator->notifyLowBattery(
+                deviceName(runtime.device),
+                reading.percent);
+        }
+        runtime.lowBatteryNotified = true;
+    } else if (
+        reading.charging.value_or(false)
+        || reading.percent > kLowBatteryRearmPercent) {
+        runtime.lowBatteryNotified = false;
     }
     if (runtime.device.id == m_selectedDeviceId) {
         refreshConnectionUi();

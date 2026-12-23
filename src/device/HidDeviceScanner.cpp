@@ -7,6 +7,8 @@
 #include <QRegularExpression>
 
 #include <algorithm>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <unistd.h>
 
 namespace strikepro {
@@ -106,6 +108,21 @@ bool HidDeviceScanner::usbDeviceMayBePresent(
         }
     }
     return false;
+}
+
+bool HidDeviceScanner::openNodeMatches(
+    const int fd, const HidInterface &expected, const QString &charDevicesPath)
+{
+    struct stat status{};
+    if (expected.sysfsPath.isEmpty() || ::fstat(fd, &status) != 0
+        || !S_ISCHR(status.st_mode)) {
+        return false;
+    }
+    const QString devicePath = QStringLiteral("%1/%2:%3/device")
+                                   .arg(charDevicesPath)
+                                   .arg(major(status.st_rdev))
+                                   .arg(minor(status.st_rdev));
+    return QFileInfo(devicePath).canonicalFilePath() == expected.sysfsPath;
 }
 
 QList<HidInterface> HidDeviceScanner::scan()

@@ -23,6 +23,7 @@ QColor statusColor(const TrayIndicator::State &state)
 {
     switch (state.connectionState) {
     case TrayIndicator::ConnectionState::Unavailable:
+    case TrayIndicator::ConnectionState::Asleep:
         return QColor(QStringLiteral("#737780"));
     case TrayIndicator::ConnectionState::Probing:
         return QColor(QStringLiteral("#e6b85c"));
@@ -67,7 +68,8 @@ QPixmap renderTrayPixmap(const TrayIndicator::State &state, const int edge)
         QPainterPath fillClip;
         fillClip.addRoundedRect(interior, 4.0, 4.0);
         painter.setClipPath(fillClip);
-        painter.setBrush(status);
+        // Dark enough to keep the white digits readable on top.
+        painter.setBrush(status.darker(260));
         painter.drawRect(QRectF(
             interior.left(),
             interior.top(),
@@ -122,8 +124,13 @@ QPixmap renderTrayPixmap(const TrayIndicator::State &state, const int edge)
     if (!chargingWithoutPercentage) {
         QFont font = painter.font();
         font.setBold(true);
-        const QString text = TrayIndicator::iconTextForState(state);
-        int fontPixelSize = text.size() >= 4 ? 21 : 24;
+        QString text = TrayIndicator::iconTextForState(state);
+        // Panel-sized icons have no room for the percent sign.
+        const bool panelSize = edge <= 24;
+        if (panelSize) {
+            text.remove(QLatin1Char('%'));
+        }
+        int fontPixelSize = panelSize ? 34 : text.size() >= 4 ? 21 : 24;
         for (; fontPixelSize > 10; --fontPixelSize) {
             font.setPixelSize(fontPixelSize);
             const QRectF bounds = QFontMetricsF(font).boundingRect(text);
@@ -223,6 +230,18 @@ void TrayIndicator::retranslateUi()
     rebuildDeviceMenu();
 }
 
+void TrayIndicator::notifyLowBattery(
+    const QString &deviceName, const int percent)
+{
+    if (!m_enabled || !QSystemTrayIcon::supportsMessages()) {
+        return;
+    }
+    m_trayIcon->showMessage(
+        tr("Low battery: %1%").arg(percent),
+        tr("Connect the cable to charge %1.").arg(deviceName),
+        QSystemTrayIcon::Warning);
+}
+
 QIcon TrayIndicator::iconForState(const State &state)
 {
     QIcon icon;
@@ -240,6 +259,7 @@ QString TrayIndicator::iconTextForState(const State &state)
     case ConnectionState::Problem:
         return QStringLiteral("!");
     case ConnectionState::Unavailable:
+    case ConnectionState::Asleep:
         return QStringLiteral("—");
     case ConnectionState::Connected:
         if (state.batteryPercent.has_value()) {
@@ -264,12 +284,16 @@ QString TrayIndicator::toolTipForState(const State &state)
     case ConnectionState::Probing:
         detail = tr("Checking connection");
         break;
+    case ConnectionState::Asleep:
+        detail = tr("Not responding. It may be asleep or switched off.");
+        break;
     case ConnectionState::Problem:
         detail = tr("Connection problem");
         break;
     case ConnectionState::Connected:
         if (!state.batteryPercent.has_value()) {
-            detail = tr("Connected");
+            detail = state.charging == true ? tr("Connected by cable")
+                                            : tr("Connected");
         } else if (state.charging == true) {
             detail = tr("Battery: %1% · Charging").arg(*state.batteryPercent);
         } else if (state.charging == false) {

@@ -7,6 +7,7 @@
 #include <QGuiApplication>
 #include <QKeySequence>
 #include <QLabel>
+#include <QListWidget>
 #include <QMenu>
 #include <QPalette>
 #include <QPixmap>
@@ -46,6 +47,49 @@ QPalette lightPalette()
     palette.setColor(QPalette::ToolTipBase, QColor(QStringLiteral("#ffffff")));
     palette.setColor(QPalette::ToolTipText, QColor(QStringLiteral("#202020")));
     return palette;
+}
+
+void connectReceiver(strikepro::MainWindow &window)
+{
+    QList<strikepro::HidInterface> interfaces;
+    for (const int number : {1, 4}) {
+        strikepro::HidInterface interface;
+        interface.devNode =
+            QStringLiteral("/dev/hidraw-receiver-test-%1").arg(number);
+        interface.uniqueId = QStringLiteral("receiver-test");
+        interface.sysfsPath =
+            QStringLiteral("/sys/devices/receiver-test:1.%1").arg(number);
+        interface.vendorId = strikepro::kMsiVendorId;
+        interface.productId = strikepro::kStrikeProWirelessProductId;
+        interface.interfaceNumber = number;
+        interface.readable = true;
+        interface.writable = true;
+        interfaces.push_back(interface);
+    }
+    QVERIFY(QMetaObject::invokeMethod(
+        &window,
+        "updateInterfaces",
+        Qt::DirectConnection,
+        Q_ARG(QList<strikepro::HidInterface>, interfaces)));
+}
+
+// Feeds a level change the way the keyboard publishes it, on interface 4.
+void sendLevel(strikepro::MainWindow &window, const int percent)
+{
+    strikepro::HidReport report;
+    report.devNode = QStringLiteral("/dev/hidraw-receiver-test-4");
+    report.interfaceNumber = 4;
+    report.vendorId = strikepro::kMsiVendorId;
+    report.productId = strikepro::kStrikeProWirelessProductId;
+    report.data = QByteArray::fromHex("0db0010000000502");
+    report.data.append(static_cast<char>(percent));
+    report.data.append(static_cast<char>(0x02));
+    report.data.append(QByteArray(54, '\0'));
+    QVERIFY(QMetaObject::invokeMethod(
+        &window,
+        "recordReport",
+        Qt::DirectConnection,
+        Q_ARG(strikepro::HidReport, report)));
 }
 
 } // namespace
@@ -193,12 +237,76 @@ class DesktopEnvironmentTest final : public QObject {
             QStringLiteral("Battery unavailable over USB"));
         QCOMPARE(
             batteryState->text(),
-            QStringLiteral("The keyboard is charging."));
+            QStringLiteral("Connected by cable."));
         QCOMPARE(batteryHeadline->property("compactHeadline").toBool(), true);
         auto *batteryGauge = window.findChild<strikepro::BatteryGauge *>(
             QStringLiteral("batteryGauge"));
         QVERIFY(batteryGauge != nullptr);
         QVERIFY(batteryGauge->isCharging());
+        QSystemTrayIcon *trayIcon = window.findChild<QSystemTrayIcon *>();
+        QVERIFY(trayIcon != nullptr);
+        QCOMPARE(
+            trayIcon->toolTip(),
+            QStringLiteral("MSI Strike Pro\nConnected by cable"));
+    }
+
+    void showsUnsolicitedLowBattery()
+    {
+        strikepro::MainWindow window;
+        connectReceiver(window);
+        sendLevel(window, 62);
+        QLabel *headline =
+            window.findChild<QLabel *>(QStringLiteral("batteryHeadline"));
+        auto *gauge = window.findChild<strikepro::BatteryGauge *>(
+            QStringLiteral("batteryGauge"));
+        QVERIFY(headline != nullptr);
+        QVERIFY(gauge != nullptr);
+        QCOMPARE(gauge->value(), std::optional<int>(62));
+        QCOMPARE(headline->text(), QStringLiteral("On battery"));
+
+        sendLevel(window, 12);
+        QCOMPARE(gauge->value(), std::optional<int>(12));
+        QCOMPARE(headline->text(), QStringLiteral("Low battery"));
+        QCOMPARE(
+            gauge->accessibleName(),
+            QStringLiteral("Battery level: 12%"));
+    }
+
+    void showsKeyboardFocus()
+    {
+        strikepro::MainWindow window;
+        connectReceiver(window);
+        window.show();
+        QApplication::setActiveWindow(&window);
+        auto *list =
+            window.findChild<QListWidget *>(QStringLiteral("deviceList"));
+        QVERIFY(list != nullptr);
+        window.setFocus();
+        QTRY_VERIFY(!list->hasFocus());
+        const QImage unfocused = list->grab().toImage();
+        list->setFocus();
+        QTRY_VERIFY(list->hasFocus());
+        QVERIFY(list->grab().toImage() != unfocused);
+    }
+
+    void followsDesktopFontSize()
+    {
+        const QFont original = QApplication::font();
+        strikepro::MainWindow window;
+        connectReceiver(window);
+        sendLevel(window, 62);
+        QLabel *headline =
+            window.findChild<QLabel *>(QStringLiteral("batteryHeadline"));
+        QVERIFY(headline != nullptr);
+        window.show();
+        headline->ensurePolished();
+        const int before = headline->fontMetrics().height();
+
+        QFont larger = original;
+        larger.setPixelSize(20);
+        QApplication::setFont(larger);
+        QTRY_VERIFY(headline->fontMetrics().height() > before);
+        QApplication::setFont(original);
     }
 
     void persistsTrayPreference()

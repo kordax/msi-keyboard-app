@@ -11,6 +11,8 @@ struct ProtocolProfile {
     int version = 1;
     ReportSource source = ReportSource::Input;
     int interfaceNumber = -1;
+    // Interface that publishes level changes without a query, or -1.
+    int notificationInterfaceNumber = -1;
     int reportId = -1;
     int percentageOffset = -1;
     int chargingOffset = -1;

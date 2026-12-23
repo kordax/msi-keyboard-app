@@ -10,9 +10,12 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <utility>
 
 namespace strikepro {
 namespace {
+
+constexpr qint64 kSettleLimitMs = 10'000;
 
 QString sourceName(ReportSource source)
 {
@@ -43,6 +46,7 @@ CliRunner::CliRunner(CliOptions options, QObject *parent)
     , m_options(std::move(options))
     , m_monitor(this)
 {
+    m_settleTimer.start();
     connect(
         &m_monitor,
         &HidMonitor::interfacesChanged,
@@ -151,39 +155,68 @@ void CliRunner::handleInterfaces(const QList<HidInterface> &interfaces)
               QStringLiteral("scripts/linux/install-udev-rule.sh")}});
     }
 
-    if (m_options.battery && !m_batteryQueryStarted) {
-        m_batteryQueryStarted = true;
-        QString error;
-        if (!m_monitor.requestBattery(&error)) {
-            log(QStringLiteral("error"),
-                QStringLiteral("battery_query_failed"),
-                error);
-            finishOnce(4);
-            return;
+    if (m_options.battery) {
+        if (!m_requestStarted) {
+            m_requestStarted = true;
+            runWhenSettled([this] { queryBattery(); });
         }
-        log(QStringLiteral("info"),
-            QStringLiteral("battery_query_sent"),
-            tr("Confirmed MSI Center battery query sent"));
-        QTimer::singleShot(2500, this, [this] {
-            if (m_options.battery && !m_finishScheduled) {
-                log(QStringLiteral("error"),
-                    QStringLiteral("battery_timeout"),
-                    tr("The keyboard did not answer the battery query"));
-                finishOnce(4);
-            }
-        });
         return;
     }
 
     if (m_options.once) {
-        m_monitor.takeReadOnlySnapshot();
-        finishOnce(diagnosticAccess ? 0 : 3);
+        if (!m_requestStarted) {
+            m_requestStarted = true;
+            runWhenSettled([this, diagnosticAccess] {
+                m_monitor.takeReadOnlySnapshot();
+                finishOnce(diagnosticAccess ? 0 : 3);
+            });
+        }
         return;
     }
 
     if (!m_options.logs) {
         finishOnce(diagnosticAccess ? 0 : 3);
     }
+}
+
+void CliRunner::runWhenSettled(std::function<void()> action)
+{
+    // The USB safety guard holds device requests back right after start and
+    // after each reconnect. Wait for it instead of reporting a failure.
+    const std::chrono::milliseconds settleTime =
+        m_monitor.batteryQuerySettleTime();
+    if (settleTime > std::chrono::milliseconds::zero()
+        && m_settleTimer.elapsed() < kSettleLimitMs) {
+        QTimer::singleShot(
+            settleTime,
+            this,
+            [this, action = std::move(action)] { runWhenSettled(action); });
+        return;
+    }
+    action();
+}
+
+void CliRunner::queryBattery()
+{
+    QString error;
+    if (!m_monitor.requestBattery(&error)) {
+        log(QStringLiteral("error"),
+            QStringLiteral("battery_query_failed"),
+            error);
+        finishOnce(4);
+        return;
+    }
+    log(QStringLiteral("info"),
+        QStringLiteral("battery_query_sent"),
+        tr("Confirmed MSI Center battery query sent"));
+    QTimer::singleShot(2500, this, [this] {
+        if (!m_finishScheduled) {
+            log(QStringLiteral("error"),
+                QStringLiteral("battery_timeout"),
+                tr("The keyboard did not answer the battery query"));
+            finishOnce(4);
+        }
+    });
 }
 
 void CliRunner::handleReport(const HidReport &report)

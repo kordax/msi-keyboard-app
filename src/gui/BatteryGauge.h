@@ -41,6 +41,7 @@ class BatteryGauge final : public QWidget {
         return m_displayedValue;
     }
     void setDisplayedValue(qreal value);
+    void updateAccessibleName();
 
     std::optional<int> m_value;
     int m_preferredSize = 250;

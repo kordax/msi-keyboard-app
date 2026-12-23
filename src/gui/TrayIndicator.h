@@ -22,6 +22,7 @@ class TrayIndicator final : public QObject {
         Unavailable,
         Probing,
         Connected,
+        Asleep,
         Problem,
     };
 
@@ -48,6 +49,7 @@ class TrayIndicator final : public QObject {
     [[nodiscard]] bool isAvailable() const;
     void setState(const State &state);
     void setDevices(const QList<DeviceEntry> &devices);
+    void notifyLowBattery(const QString &deviceName, int percent);
     void retranslateUi();
 
     [[nodiscard]] static QIcon iconForState(const State &state);

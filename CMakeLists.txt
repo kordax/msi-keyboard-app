@@ -103,6 +103,7 @@ add_library(strikepro_device STATIC
     src/device/BatteryProtocol.cpp
     src/device/BatteryProtocol.h
     src/device/BatteryQueryGuard.cpp
+    src/device/BatteryPollPolicy.h
     src/device/BatteryQueryGuard.h
     src/device/DeviceCatalog.cpp
     src/device/DeviceCatalog.h
@@ -389,6 +390,17 @@ if(BUILD_TESTING)
             showsChargingWithoutPercentageOverDirectUsb
     )
     add_test(
+        NAME desktop-battery-push-tests
+        COMMAND desktop-environment-tests showsUnsolicitedLowBattery
+    )
+    add_test(
+        NAME desktop-accessibility-tests
+        COMMAND
+            desktop-environment-tests
+            showsKeyboardFocus
+            followsDesktopFontSize
+    )
+    add_test(
         NAME desktop-wayland-tests
         COMMAND
             bash
@@ -419,6 +431,8 @@ if(BUILD_TESTING)
     set_tests_properties(
         desktop-tray-preference-tests
         desktop-usb-battery-state-tests
+        desktop-battery-push-tests
+        desktop-accessibility-tests
         PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
             LABELS "desktop"

@@ -3,9 +3,12 @@
 #include "device/BatteryProtocol.h"
 #include "device/HidMonitor.h"
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QJsonObject>
 #include <QObject>
+
+#include <functional>
 
 namespace strikepro {
 
@@ -25,6 +28,8 @@ class CliRunner final : public QObject {
 
   private:
     void handleInterfaces(const QList<strikepro::HidInterface> &interfaces);
+    void runWhenSettled(std::function<void()> action);
+    void queryBattery();
     void handleReport(const strikepro::HidReport &report);
     void handleDiagnostic(const QString &message);
     void
@@ -37,7 +42,8 @@ class CliRunner final : public QObject {
     CliOptions m_options;
     HidMonitor m_monitor;
     QHash<QString, ProtocolProfile> m_profiles;
-    bool m_batteryQueryStarted = false;
+    QElapsedTimer m_settleTimer;
+    bool m_requestStarted = false;
     bool m_finishScheduled = false;
 };
 

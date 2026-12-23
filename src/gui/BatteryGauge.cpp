@@ -26,6 +26,7 @@ BatteryGauge::BatteryGauge(QWidget *parent)
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     m_animation->setDuration(1600);
     m_animation->setEasingCurve(QEasingCurve::InOutCubic);
+    updateAccessibleName();
 }
 
 QColor BatteryGauge::colorForValue(qreal value)
@@ -40,6 +41,7 @@ void BatteryGauge::setValue(std::optional<int> value)
         m_animation->stop();
         m_value.reset();
         m_displayedValue = 0.0;
+        updateAccessibleName();
         update();
         return;
     }
@@ -48,6 +50,7 @@ void BatteryGauge::setValue(std::optional<int> value)
     const bool hadValue = m_value.has_value();
     const qreal previous = hadValue ? m_displayedValue : bounded;
     m_value = bounded;
+    updateAccessibleName();
     m_animation->stop();
     if (!hadValue || qAbs(previous - bounded) < 0.5) {
         m_displayedValue = bounded;
@@ -71,7 +74,15 @@ void BatteryGauge::setCharging(const bool charging)
         return;
     }
     m_charging = charging;
+    updateAccessibleName();
     update();
+}
+
+void BatteryGauge::updateAccessibleName()
+{
+    setAccessibleName(
+        m_value.has_value() ? tr("Battery level: %1%").arg(*m_value)
+                            : tr("Battery level unknown"));
 }
 
 void BatteryGauge::setDeviceConnected(bool connected)
@@ -169,7 +180,7 @@ void BatteryGauge::paintEvent(QPaintEvent *event)
 
     const QColor primary = m_deviceConnected
                                ? QColor(QStringLiteral("#f7f8fb"))
-                               : QColor(QStringLiteral("#777e8d"));
+                               : QColor(QStringLiteral("#8b92a1"));
     if (!m_value.has_value() && m_charging) {
         const qreal boltWidth = side * 0.17;
         const qreal boltHeight = side * 0.22;
@@ -215,7 +226,7 @@ void BatteryGauge::paintEvent(QPaintEvent *event)
     painter.drawText(
         QRectF(0.0, center.y() + side * 0.09, width(), side * 0.12),
         Qt::AlignHCenter | Qt::AlignTop,
-        tr("BATTERY"));
+        tr("CHARGE"));
 }
 
 } // namespace strikepro

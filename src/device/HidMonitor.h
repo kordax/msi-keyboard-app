@@ -8,6 +8,8 @@
 #include <QObject>
 #include <QTimer>
 
+#include <chrono>
+
 class QSocketNotifier;
 
 namespace strikepro {
@@ -24,6 +26,10 @@ class HidMonitor final : public QObject {
         return m_interfaces;
     }
     [[nodiscard]] bool canRequestBattery(const QString &devNode) const;
+    [[nodiscard]] std::chrono::milliseconds batteryQuerySettleTime() const
+    {
+        return m_batteryQueryGuard.remainingSettleTime();
+    }
     [[nodiscard]] bool requestBattery(QString *error = nullptr);
     [[nodiscard]] bool
     requestBattery(const QString &devNode, QString *error = nullptr);
@@ -45,6 +51,8 @@ class HidMonitor final : public QObject {
     void rebuildReaders();
     void closeReaders();
     void readAvailable(const QString &devNode);
+    [[nodiscard]] int
+    openInterface(const HidInterface &interface, int flags, QString *error);
     [[nodiscard]] BatteryQueryBlockReason
     batteryQueryBlockReason(const HidInterface &interface) const;
     [[nodiscard]] QString
@@ -59,6 +67,8 @@ class HidMonitor final : public QObject {
     int m_ueventFd = -1;
     QSocketNotifier *m_ueventNotifier = nullptr;
     bool m_hasRefreshed = false;
+    bool m_readersStale = false;
+    bool m_snapshotDeferred = false;
 };
 
 } // namespace strikepro

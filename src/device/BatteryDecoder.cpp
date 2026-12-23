@@ -13,6 +13,7 @@ ProtocolProfile BatteryDecoder::confirmedStrikeProProfile()
         .version = 1,
         .source = ReportSource::Input,
         .interfaceNumber = 1,
+        .notificationInterfaceNumber = 4,
         .reportId = 0x0d,
         .percentageOffset = 8,
         .chargingOffset = -1,
@@ -78,6 +79,8 @@ BatteryDecoder::loadProfile(const QString &path, QString *error)
 
     profile.interfaceNumber =
         battery.value(QStringLiteral("interface")).toInt(-1);
+    profile.notificationInterfaceNumber =
+        battery.value(QStringLiteral("notification_interface")).toInt(-1);
     profile.reportId = battery.value(QStringLiteral("report_id")).toInt(-1);
     profile.percentageOffset =
         battery.value(QStringLiteral("percentage_offset")).toInt(-1);
@@ -125,8 +128,12 @@ BatteryDecoder::decode(const HidReport &report, const ProtocolProfile &profile)
         report.requestedReportId >= 0 ? report.requestedReportId
         : report.data.isEmpty()       ? -1
                                       : static_cast<quint8>(report.data.at(0));
+    const bool knownInterface =
+        report.interfaceNumber == profile.interfaceNumber
+        || (profile.notificationInterfaceNumber >= 0
+            && report.interfaceNumber == profile.notificationInterfaceNumber);
     if (!profile.canDecodePercentage() || report.source != profile.source
-        || report.interfaceNumber != profile.interfaceNumber
+        || !knownInterface
         || report.data.isEmpty() || reportId != profile.reportId
         || (!profile.matchPrefix.isEmpty()
             && !report.data.startsWith(profile.matchPrefix))

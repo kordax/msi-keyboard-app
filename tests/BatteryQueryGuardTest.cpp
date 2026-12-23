@@ -1,3 +1,4 @@
+#include "device/BatteryPollPolicy.h"
 #include "device/BatteryQueryGuard.h"
 #include "device/HidDeviceScanner.h"
 
@@ -7,6 +8,10 @@
 #include <QtTest>
 
 #include <chrono>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+#include <unistd.h>
 
 using strikepro::BatteryQueryBlockReason;
 using strikepro::BatteryQueryGuard;
@@ -63,6 +68,78 @@ class BatteryQueryGuardTest final : public QObject {
                 false,
                 start + 3s)
             == BatteryQueryBlockReason::None);
+    }
+
+    void reportsRemainingSettleTime()
+    {
+        const BatteryQueryGuard::TimePoint start{};
+        BatteryQueryGuard guard(1s, start);
+
+        QVERIFY(guard.remainingSettleTime(start) == 1000ms);
+        QVERIFY(guard.remainingSettleTime(start + 400ms) == 600ms);
+        QVERIFY(guard.remainingSettleTime(start + 5s) == 0ms);
+
+        guard.observeTopologyEvent(start + 5s);
+        QVERIFY(guard.remainingSettleTime(start + 5s) == 1000ms);
+    }
+
+    void limitsQueryRate()
+    {
+        const BatteryQueryGuard::TimePoint start{};
+        BatteryQueryGuard guard(1s, start);
+        const auto reasonAt = [&guard](const BatteryQueryGuard::TimePoint now) {
+            return guard.blockReason(
+                strikepro::kStrikeProDeviceDefinition,
+                strikepro::kStrikeProWirelessProductId,
+                false,
+                now);
+        };
+
+        guard.observeQuery(start + 2s);
+        QVERIFY(
+            reasonAt(start + 2999ms) == BatteryQueryBlockReason::RateLimited);
+        QVERIFY(reasonAt(start + 3s) == BatteryQueryBlockReason::None);
+    }
+
+    void slowsPollingDown()
+    {
+        QVERIFY(strikepro::batteryPollInterval(true, 0) == 60s);
+        QVERIFY(strikepro::batteryPollInterval(false, 0) == 2s);
+        QVERIFY(strikepro::batteryPollInterval(false, 2) == 2s);
+        QVERIFY(strikepro::batteryPollInterval(false, 3) == 10s);
+    }
+
+    void rejectsReusedDeviceNode()
+    {
+        // /dev/null stands in for a hidraw node: only its device number and
+        // the matching sysfs link matter here.
+        const int fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+        QVERIFY(fd >= 0);
+        struct stat status{};
+        QCOMPARE(::fstat(fd, &status), 0);
+
+        QTemporaryDir sysfs;
+        QVERIFY(sysfs.isValid());
+        const QDir root(QFileInfo(sysfs.path()).canonicalFilePath());
+        const QString number = QStringLiteral("char/%1:%2")
+                                   .arg(major(status.st_rdev))
+                                   .arg(minor(status.st_rdev));
+        QVERIFY(root.mkpath(number));
+        QVERIFY(root.mkpath(QStringLiteral("keyboard")));
+        QVERIFY(root.mkpath(QStringLiteral("other")));
+        QVERIFY(QFile::link(
+            root.filePath(QStringLiteral("keyboard")),
+            root.filePath(number + QStringLiteral("/device"))));
+
+        strikepro::HidInterface expected;
+        const QString charDevices = root.filePath(QStringLiteral("char"));
+        expected.sysfsPath = root.filePath(QStringLiteral("keyboard"));
+        QVERIFY(HidDeviceScanner::openNodeMatches(fd, expected, charDevices));
+        expected.sysfsPath = root.filePath(QStringLiteral("other"));
+        QVERIFY(!HidDeviceScanner::openNodeMatches(fd, expected, charDevices));
+        expected.sysfsPath.clear();
+        QVERIFY(!HidDeviceScanner::openNodeMatches(fd, expected, charDevices));
+        ::close(fd);
     }
 
     void blocksDongleWhileWiredUsbMayBePresent()
