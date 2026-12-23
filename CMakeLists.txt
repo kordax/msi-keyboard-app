@@ -159,6 +159,8 @@ add_library(strikepro_gui STATIC
     src/gui/BatteryGauge.h
     src/gui/DebugWindow.cpp
     src/gui/DebugWindow.h
+    src/gui/DesignTokens.cpp
+    src/gui/DesignTokens.h
     src/gui/MainWindow.cpp
     src/gui/MainWindow.h
     src/gui/SingleInstance.cpp

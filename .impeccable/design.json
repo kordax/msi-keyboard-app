@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-23T12:00:00Z",
+  "title": "Design System: MSI Keyboard",
+  "extensions": {
+    "colorMeta": {
+      "dark-window-bg": {
+        "role": "neutral",
+        "displayName": "OLED Obsidian",
+        "canonical": "#09090b",
+        "tonalRamp": ["#050506", "#09090b", "#0f0f12", "#16161b", "#22222a", "#383842", "#8f8a81", "#f5f2eb"]
+      },
+      "dark-accent": {
+        "role": "primary",
+        "displayName": "Honey Gold",
+        "canonical": "#f0c66b",
+        "tonalRamp": ["#3d2e10", "#664d1b", "#8f6c27", "#b89242", "#d6ae55", "#f0c66b", "#f7dc9b", "#fff6dc"]
+      },
+      "light-window-bg": {
+        "role": "neutral",
+        "displayName": "Warm Porcelain",
+        "canonical": "#faf8f2",
+        "tonalRamp": ["#1e1d1a", "#4c483f", "#615c51", "#c5bca8", "#dcd5c5", "#efebe0", "#f2eee4", "#faf8f2"]
+      },
+      "light-accent": {
+        "role": "primary",
+        "displayName": "Burnished Bronze",
+        "canonical": "#7a5318",
+        "tonalRamp": ["#332208", "#54380f", "#7a5318", "#996c24", "#b5893d", "#cfa75e", "#e3c994", "#f5ead2"]
+      },
+      "dark-status-ok": {
+        "role": "semantic",
+        "displayName": "Connected Emerald",
+        "canonical": "#5cd996",
+        "tonalRamp": ["#103322", "#1b593a", "#288255", "#39ab72", "#5cd996", "#85e6b2", "#b8f2d3", "#e6fbf0"]
+      },
+      "dark-status-danger": {
+        "role": "semantic",
+        "displayName": "Critical Coral",
+        "canonical": "#ff7e75",
+        "tonalRamp": ["#3d1412", "#69211d", "#992f29", "#c9433b", "#eb5e56", "#ff7e75", "#ffa69f", "#ffd6d3"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display Metric", "purpose": "Tabular battery percentage inside BatteryGauge." },
+      "headline": { "displayName": "Device Headline", "purpose": "Active keyboard model name in the main stage header." },
+      "title": { "displayName": "State Title", "purpose": "Battery state summary and Debug section headings." },
+      "body": { "displayName": "Body", "purpose": "Connection descriptions, error remedies, menus, and list items." },
+      "label": { "displayName": "Micro Label", "purpose": "Scale ticks, packet counts, and table column headers." }
+    },
+    "shadows": [
+      { "name": "plinth-under-glow", "value": "radial-gradient(ellipse at 50% 88%, rgba(240,198,107,0.10), transparent 68%)", "purpose": "Subtle warm luminance under the keyboard on the dark plinth." },
+      { "name": "beam-halo", "value": "0 0 14px rgba(240,198,107,0.45)", "purpose": "Soft light along the active Luminous Beam endpoint in dark mode." }
+    ],
+    "motion": [
+      { "name": "gauge-ease", "value": "QEasingCurve::OutCubic 420ms", "purpose": "Smooth charge readout transitions on battery updates." }
+    ],
+    "breakpoints": [
+      { "name": "min-window", "value": "820x580px" },
+      { "name": "default-window", "value": "1080x680px" },
+      { "name": "max-content", "value": "1040px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Luminous Beam Gauge",
+      "kind": "custom",
+      "refersTo": "plinth-dark",
+      "description": "Horizontal precision charge bar paired with large tabular readout.",
+      "html": "<div class=\"ds-beam-row\"><span class=\"ds-beam-num\">99%</span><div class=\"ds-beam-track\"><span class=\"ds-beam-fill\"><i class=\"ds-beam-knob\"></i></span></div></div>",
+      "css": ".ds-beam-row{display:flex;align-items:center;gap:22px;background:#09090b;color:#f5f2eb;padding:14px 18px;border-radius:12px;font-family:Inter,sans-serif}.ds-beam-num{font-size:36px;font-weight:600;font-variant-numeric:tabular-nums}.ds-beam-track{flex:1;height:6px;background:#22222a;border-radius:999px;position:relative}.ds-beam-fill{display:block;width:99%;height:100%;background:linear-gradient(90deg,#b89242,#f0c66b);border-radius:999px;position:relative}.ds-beam-knob{position:absolute;right:-4px;top:50%;transform:translateY(-50%);width:12px;height:12px;border-radius:50%;background:#fff6dc;box-shadow:0 0 12px rgba(240,198,107,.65)}"
+    },
+    {
+      "name": "Quiet Button (Dark)",
+      "kind": "button",
+      "refersTo": "button-quiet-dark",
+      "description": "Secondary action button used in the Debug dialog.",
+      "html": "<button class=\"ds-btn-quiet\">Reload profile</button>",
+      "css": ".ds-btn-quiet{background:#121216;color:#f5f2eb;border:1px solid #23232a;border-radius:8px;padding:7px 14px;font:600 13px Inter,sans-serif;cursor:pointer}.ds-btn-quiet:hover{background:#1e1e24;border-color:#353540}.ds-btn-quiet:focus-visible{outline:2px solid #7cc7ff;outline-offset:1px}"
+    },
+    {
+      "name": "Quiet Button (Light)",
+      "kind": "button",
+      "refersTo": "button-quiet-light",
+      "description": "Secondary action button in warm porcelain light mode.",
+      "html": "<button class=\"ds-btn-quiet-light\">Reload profile</button>",
+      "css": ".ds-btn-quiet-light{background:#efebe0;color:#1e1d1a;border:1px solid #dcd5c5;border-radius:8px;padding:7px 14px;font:600 13px Inter,sans-serif;cursor:pointer}.ds-btn-quiet-light:hover{background:#ebe5d7;border-color:#c5bca8}.ds-btn-quiet-light:focus-visible{outline:2px solid #1a64b8;outline-offset:1px}"
+    },
+    {
+      "name": "Device Rail Item",
+      "kind": "nav",
+      "refersTo": "device-item-selected-dark",
+      "description": "Selectable keyboard entry shown in the left rail when multiple devices are connected.",
+      "html": "<div class=\"ds-rail-item\" tabindex=\"0\"><strong>MSI Strike Pro</strong><span>74% · 2.4 GHz</span></div>",
+      "css": ".ds-rail-item{background:#232227;color:#f5f2eb;border:1px solid #23232a;border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;font-family:Inter,sans-serif;width:210px}.ds-rail-item strong{font-size:13px;font-weight:600}.ds-rail-item span{font-size:12px;color:#b5b0a6}.ds-rail-item:focus-visible{outline:2px solid #7cc7ff}"
+    },
+    {
+      "name": "Status Capsule",
+      "kind": "chip",
+      "refersTo": "plinth-dark",
+      "description": "Header status indicator pairing a solid dot with active transport text.",
+      "html": "<span class=\"ds-status-cap\"><i></i>Connected via 2.4 GHz</span>",
+      "css": ".ds-status-cap{display:inline-flex;align-items:center;gap:8px;background:#121216;color:#5cd996;border:1px solid #23232a;border-radius:999px;padding:6px 12px;font:500 13px Inter,sans-serif}.ds-status-cap i{width:8px;height:8px;border-radius:50%;background:#5cd996;display:inline-block}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Luminous Plinth",
+    "overview": "MSI Keyboard is a quiet, native Linux Operate utility opened for a few seconds at a time while living most of the day in the system tray. Its visual system removes the heavy gaming-utility chrome in favor of a borderless studio stage inspired by Cacao Player's calm OLED and warm porcelain restraint.",
+    "keyCharacteristics": [
+      "Dual-polarity studio palette: OLED Obsidian dark mode and Warm Porcelain light mode, selectable automatically from the desktop palette or manually in Settings.",
+      "Single source of truth for all colors, dimensions, radii, and scaled typography in src/gui/DesignTokens.h and src/gui/DesignTokens.cpp.",
+      "Adaptive multi-keyboard layout: zero wasted chrome for one keyboard, clean left rail for multiple keyboards, and graceful scaling for arbitrary keyboard artwork ratios or battery-less models.",
+      "Consistent tray and window state language: high-contrast dark capsule with a bottom micro-beam so 16 px and 24 px tray icons stay readable on both dark and light Linux panels."
+    ],
+    "rules": [
+      { "name": "The Honest Signal Rule", "body": "Semantic red is reserved strictly for low battery (<=15%) and actionable permission/hardware failures. Sleeping over 2.4 GHz uses calm muted neutral; direct USB cable without firmware battery telemetry uses warm gold lightning and never claims charging.", "section": "colors" },
+      { "name": "The Single-Tone Tray Floor Rule", "body": "Tray digits always sit on a solid #0e0f12 capsule so white numerals keep >18:1 contrast; battery level is drawn as a separate bottom micro-beam rather than a split fill behind the text.", "section": "colors" },
+      { "name": "The Zero-Eyebrow Rule", "body": "Never place uppercase micro-labels above headings (SELECTED DEVICE, BATTERY, DEVICES). Let the model name, status capsule, and large battery readout establish hierarchy by scale and spatial grouping alone.", "section": "typography" }
+    ],
+    "dos": [
+      "Do read every color, radius, spacing value, and font size from src/gui/DesignTokens.h and DesignTokens.cpp.",
+      "Do verify every new or modified state in both Dark and Light themes, both English and Russian, and at minimum window size (820 x 580).",
+      "Do keep window status, BatteryGauge, device rail rows, and TrayIndicator synchronized from the same DeviceRuntime truth.",
+      "Do hide the device list rail when zero or one keyboard is connected and reveal it cleanly when two or more keyboards are present."
+    ],
+    "donts": [
+      "Don't add eyebrow kickers above headings, nested bordered cards, or thick colored border-left strips on list items.",
+      "Don't hardcode hex colors, pixel font sizes, or model-specific image dimensions inside MainWindow.cpp, BatteryGauge.cpp, TrayIndicator.cpp, or DebugWindow.cpp.",
+      "Don't claim \"Charging\" over direct USB when firmware does not report charging status, and don't style a sleeping 2.4 GHz keyboard as a red error.",
+      "Don't draw text over a split-color battery fill in the system tray icon."
+    ]
+  }
+}

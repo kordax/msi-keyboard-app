@@ -10,3 +10,8 @@
 .task/
 ROADMAP.md
 /local_scripts/resume.sh
+/.impeccable/mocks/
+/.impeccable/reference/
+/.impeccable/review/
+/.impeccable/questions/
+/.impeccable/config.local.json
