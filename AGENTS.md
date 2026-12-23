@@ -12,3 +12,8 @@
 ## Packaging
 
 - Do not publish this project under the binary package name `msi-keyboard`; Ubuntu and Debian already use that name for the unrelated legacy lighting tool. Use a distinct package name such as `msi-keyboard-app` and provide an explicit migration from releases that used the conflicting name.
+
+## Git workflow
+
+- Work directly on `main`: commit finished changes there and push to `origin/main`. Do not create feature branches, worktrees or pull requests unless the user asks for one.
+- Never force-push `main`.
