@@ -12,6 +12,7 @@
 ## Packaging
 
 - Do not publish this project under the binary package name `msi-keyboard`; Ubuntu and Debian already use that name for the unrelated legacy lighting tool. Use a distinct package name such as `msi-keyboard-app` and provide an explicit migration from releases that used the conflicting name.
+- After finishing application changes locally, immediately build the DEB package and reinstall it into the system (for example via `task install`, or `cpack` and `sudo apt-get install --yes --reinstall` when tests are skipped) so `/usr/bin/msi-keyboard-app` stays up to date.
 
 ## Git workflow
 
